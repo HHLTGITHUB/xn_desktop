@@ -14,7 +14,7 @@
     <RootNamespace>DeskZones</RootNamespace>
     <AssemblyTitle>小年桌面</AssemblyTitle>
     <Product>小年桌面</Product>
-    <Version>1.0.1</Version>
+    <Version>1.0.2</Version>
     <NoWarn>$(NoWarn);WFO0003</NoWarn>
   </PropertyGroup>
 
