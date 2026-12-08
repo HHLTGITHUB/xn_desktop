@@ -176,17 +176,6 @@ public partial class ZoneWindow : Window
         DragLeave += (_, _) =>
         {
             FadeTo(DropHint, 0, 150);
-            // the icon followed the cursor inside its zone; send it home once the cursor leaves
-            if (_outgoing is { } o && o.Zone == this && _dragging)
-            {
-                Win32.GetCursorPos(out var p);
-                var r = ScreenRect;
-                if (p.X < r.Left || p.X >= r.Right || p.Y < r.Top || p.Y >= r.Bottom)
-                {
-                    _dragging = false;
-                    Layout(true);
-                }
-            }
         };
         Drop += OnDrop;
 
@@ -852,10 +841,15 @@ public partial class ZoneWindow : Window
             if (IsFolder)
                 data.SetData("Preferred DropEffect", new MemoryStream(BitConverter.GetBytes((int)DragDropEffects.Move)));
         }
-        v.Lift(true);
+        // a floating copy follows the cursor, so the icon leaves the zone smoothly;
+        // the icon itself stays faintly in its cell until the drop decides where it goes
+        var ghost = DragGhost.Start(v, _pressInView);
+        v.BeginAnimation(OpacityProperty, null);
+        v.Opacity = 0.3;
         _outgoing = (this, v);
         GiveFeedbackEventHandler arrow = (_, e) =>
         {
+            ghost.Follow();
             if (!_overOwnZone) return;
             e.UseDefaultCursors = false; // a move inside our zones, not a "+ copy"
             Mouse.SetCursor(Cursors.Arrow);
@@ -875,8 +869,14 @@ public partial class ZoneWindow : Window
             v.GiveFeedback -= arrow;
             _outgoing = null;
             _overOwnZone = false;
+            ghost.Close();
         }
-        v.Lift(false);
+        // moved away by the drop target (a folder zone's file): leave it hidden until the sync removes it
+        bool gone = IsFolder && !File.Exists(path) && !Directory.Exists(path);
+        if (!gone)
+            v.BeginAnimation(OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(180)));
+        else
+            v.Opacity = 0;
         Panel.SetZIndex(v, 0);
         _dragView = null;
         _dragging = false;
@@ -1223,16 +1223,7 @@ public partial class ZoneWindow : Window
             var a = e.AllowedEffects;
             e.Effects = (a & DragDropEffects.Move) != 0 ? DragDropEffects.Move
                 : (a & DragDropEffects.Copy) != 0 ? DragDropEffects.Copy : DragDropEffects.Link;
-            if (o.Zone == this)
-            {
-                // the icon follows the cursor while it stays in its own zone
-                var p = e.GetPosition(ItemsCanvas);
-                _dragView = o.View;
-                _dragging = true;
-                Panel.SetZIndex(o.View, 100);
-                o.View.MoveTo(p.X - _pressInView.X, p.Y - _pressInView.Y, false);
-            }
-            else if (DropHint.Opacity < 1) FadeTo(DropHint, 1, 120);
+            if (o.Zone != this && DropHint.Opacity < 1) FadeTo(DropHint, 1, 120);
             e.Handled = true;
             return;
         }
@@ -1309,7 +1300,11 @@ public partial class ZoneWindow : Window
             var item = o.View.Item;
             if (src == this)
             {
-                _dragging = false;
+                // start from where it was dropped, then settle into its cell
+                var p = e.GetPosition(ItemsCanvas);
+                o.View.MoveTo(p.X - off.X, p.Y - off.Y, false);
+                o.View.BeginAnimation(OpacityProperty, null);
+                o.View.Opacity = 1;
                 var (col, row) = CellFromPoint(center);
                 MoveItemTo(item, col, row);
                 return;
