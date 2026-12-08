@@ -1,0 +1,86 @@
+﻿<Window x:Class="DeskZones.UI.ZoneWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False" ShowActivated="False"
+        Background="Transparent" AllowsTransparency="True" AllowDrop="True"
+        FontFamily="{StaticResource UiFont}"
+        Title="DeskZones Zone">
+    <Window.Resources>
+        <ControlTemplate x:Key="CornerThumb" TargetType="Thumb">
+            <Grid Background="Transparent"/>
+        </ControlTemplate>
+    </Window.Resources>
+
+    <Grid x:Name="Root" RenderTransformOrigin="0.5,0.5" Opacity="0">
+        <Grid.RenderTransform>
+            <ScaleTransform x:Name="RootScale" ScaleX="0.96" ScaleY="0.96"/>
+        </Grid.RenderTransform>
+
+        <Border x:Name="Glass" CornerRadius="8"/>
+        <Border x:Name="Tint" CornerRadius="8"/>
+        <Border x:Name="ImageLayer" CornerRadius="8"/>
+        <Border x:Name="Edge" CornerRadius="8" BorderThickness="1"/>
+        <Rectangle x:Name="EditOutline" RadiusX="8" RadiusY="8" StrokeThickness="1.5" StrokeDashArray="4 3"
+                   Visibility="Collapsed" IsHitTestVisible="False"/>
+
+        <DockPanel>
+            <Grid x:Name="Header" DockPanel.Dock="Top" Height="36" Background="Transparent">
+                <StackPanel x:Name="TitleRow" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center"
+                            Margin="60,0">
+                    <TextBlock x:Name="FolderGlyph" Text="&#xE8B7;" FontFamily="{StaticResource IconFont}" FontSize="12"
+                               VerticalAlignment="Center" Margin="0,1,6,0" Opacity="0.7" Visibility="Collapsed"/>
+                    <TextBlock x:Name="TitleText" VerticalAlignment="Center"
+                               FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                </StackPanel>
+                <TextBox x:Name="TitleEditor" Style="{StaticResource Field}" Visibility="Collapsed"
+                         HorizontalAlignment="Center" VerticalAlignment="Center" MinWidth="120" MaxWidth="220"
+                         Padding="0" TextAlignment="Center"/>
+                <Button x:Name="DoneButton" Style="{StaticResource PillButton}" Content="完成" Visibility="Collapsed"
+                        HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                <TextBlock x:Name="CollapseGlyph" Text="&#xE70D;" FontFamily="{StaticResource IconFont}" FontSize="10"
+                           HorizontalAlignment="Left" VerticalAlignment="Center" Margin="14,0,0,0" Opacity="0"/>
+                <!-- lock: unlocked = shown on hover, locked = always shown -->
+                <Border x:Name="LockButton" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,8,0"
+                        Width="26" Height="24" CornerRadius="6" Background="Transparent" Cursor="Hand" Opacity="0">
+                    <TextBlock x:Name="LockGlyph" Text="&#xE785;" FontFamily="{StaticResource IconFont}" FontSize="12"
+                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+            </Grid>
+            <Border x:Name="HeaderLine" DockPanel.Dock="Top" Height="1" Margin="14,0"/>
+            <ScrollViewer x:Name="Scroller" VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled"
+                          Focusable="False" PanningMode="VerticalOnly">
+                <Canvas x:Name="ItemsCanvas" Background="Transparent" ClipToBounds="False"
+                        HorizontalAlignment="Left" VerticalAlignment="Top"/>
+            </ScrollViewer>
+        </DockPanel>
+
+        <TextBlock x:Name="EmptyHint" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="20,36,20,0"
+                   TextAlignment="Center" TextWrapping="Wrap" FontSize="12" IsHitTestVisible="False"
+                   Text="把程序或文件拖到这里&#x0a;或双击 Ctrl 搜索，右键结果添加"/>
+
+        <Border x:Name="DropHint" CornerRadius="8" BorderThickness="2" Opacity="0" IsHitTestVisible="False"/>
+
+        <!-- "已按名称排序 · 撤销" -->
+        <Border x:Name="Toast" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="12,0,12,12"
+                CornerRadius="14" Padding="14,6,6,6" Visibility="Collapsed" RenderTransformOrigin="0.5,1">
+            <Border.RenderTransform>
+                <TranslateTransform x:Name="ToastShift"/>
+            </Border.RenderTransform>
+            <Border.Effect>
+                <DropShadowEffect BlurRadius="12" ShadowDepth="2" Direction="270" Opacity="0.22"/>
+            </Border.Effect>
+            <StackPanel Orientation="Horizontal">
+                <TextBlock x:Name="ToastText" FontSize="12" VerticalAlignment="Center" Foreground="White"
+                           TextTrimming="CharacterEllipsis" MaxWidth="220"/>
+                <Button x:Name="ToastUndo" Style="{StaticResource PillButton}" Content="撤销" Margin="10,0,0,0"
+                        Padding="10,2" Background="#33FFFFFF"/>
+            </StackPanel>
+        </Border>
+
+        <!-- invisible corner handles: hover a corner to resize (hidden when locked or collapsed) -->
+        <Thumb x:Name="CornerTL" Tag="TL" Width="14" Height="14" HorizontalAlignment="Left" VerticalAlignment="Top" Cursor="SizeNWSE" Template="{StaticResource CornerThumb}"/>
+        <Thumb x:Name="CornerTR" Tag="TR" Width="14" Height="14" HorizontalAlignment="Right" VerticalAlignment="Top" Cursor="SizeNESW" Template="{StaticResource CornerThumb}"/>
+        <Thumb x:Name="CornerBL" Tag="BL" Width="14" Height="14" HorizontalAlignment="Left" VerticalAlignment="Bottom" Cursor="SizeNESW" Template="{StaticResource CornerThumb}"/>
+        <Thumb x:Name="CornerBR" Tag="BR" Width="14" Height="14" HorizontalAlignment="Right" VerticalAlignment="Bottom" Cursor="SizeNWSE" Template="{StaticResource CornerThumb}"/>
+    </Grid>
+</Window>
