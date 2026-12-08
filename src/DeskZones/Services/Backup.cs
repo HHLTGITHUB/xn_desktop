@@ -29,7 +29,7 @@ public static class Backup
     {
         public DateTime Time { get; set; }
         public string Reason { get; set; } = "";
-        public string App { get; set; } = "简桌";
+        public string App { get; set; } = "小年桌面";
     }
 
     public static string SnapshotDir => Path.Combine(ConfigStore.DataDir, "snapshots");
@@ -100,7 +100,7 @@ public static class Backup
     public static AppConfig Load(string path)
     {
         using var zip = ZipFile.OpenRead(path);
-        var entry = zip.GetEntry("config.json") ?? throw new InvalidDataException("不是简桌的备份文件");
+        var entry = zip.GetEntry("config.json") ?? throw new InvalidDataException("不是小年桌面的备份文件");
         string json;
         using (var r = new StreamReader(entry.Open(), Encoding.UTF8)) json = r.ReadToEnd();
         // placeholders → this machine's data folder (JSON-escaped)

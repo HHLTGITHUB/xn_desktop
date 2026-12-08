@@ -1,4 +1,4 @@
-# Draws the 简桌 icon at every size Windows asks for and packs them into one .ico.
+# Draws the 小年桌面 icon at every size Windows asks for and packs them into one .ico.
 # Usage: pwsh tools\make-icon.ps1   → src\DeskZones\Assets\DeskZones.ico (+ tools\icon-preview.png)
 param([string]$Out = (Join-Path $PSScriptRoot "..\src\DeskZones\Assets\DeskZones.ico"))
 

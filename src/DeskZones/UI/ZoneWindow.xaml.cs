@@ -1305,7 +1305,7 @@ public partial class ZoneWindow : Window
             }
             catch (Exception ex)
             {
-                MessageBox.Show($"无法添加 {f}\n{ex.Message}", "简桌");
+                MessageBox.Show($"无法添加 {f}\n{ex.Message}", "小年桌面");
             }
         }
     }
@@ -1412,7 +1412,7 @@ public partial class ZoneWindow : Window
         name = name.Trim();
         if (name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
         {
-            MessageBox.Show("文件名不能包含 \\ / : * ? \" < > |", "简桌");
+            MessageBox.Show("文件名不能包含 \\ / : * ? \" < > |", "小年桌面");
             return;
         }
         var dest = Path.Combine(Path.GetDirectoryName(old.TrimEnd('\\'))!, name);
@@ -1425,7 +1425,7 @@ public partial class ZoneWindow : Window
         }
         catch (Exception ex)
         {
-            MessageBox.Show($"无法重命名：{ex.Message}", "简桌");
+            MessageBox.Show($"无法重命名：{ex.Message}", "小年桌面");
         }
     }
 

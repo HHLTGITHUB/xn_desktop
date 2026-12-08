@@ -19,7 +19,7 @@ public sealed class TrayIcon : IDisposable
         _icon = new Forms.NotifyIcon
         {
             Icon = MakeIcon(),
-            Text = "简桌 · 双击 Ctrl 搜索",
+            Text = "小年桌面 · 双击 Ctrl 搜索",
             Visible = true,
         };
         _icon.MouseClick += (_, e) =>

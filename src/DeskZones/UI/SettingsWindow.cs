@@ -31,7 +31,7 @@ public sealed class SettingsWindow : SheetWindow
         _open.Activate();
     }
 
-    private SettingsWindow() : base("简桌设置", 520)
+    private SettingsWindow() : base("小年桌面设置", 520)
     {
         Topmost = false;
         var bar = new UniformGrid { Rows = 1, HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -181,7 +181,7 @@ public sealed class SettingsWindow : SheetWindow
         addEmpty.Click += (_, _) => AddScene(copy: false);
         addCopy.Click += (_, _) => AddScene(copy: true);
         p.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Children = { addEmpty, addCopy } });
-        p.Children.Add(Hint("「隐藏桌面图标」= 切到这个场景时把系统桌面图标藏起来，桌面上只剩分区；切走或退出简桌时恢复。"));
+        p.Children.Add(Hint("「隐藏桌面图标」= 切到这个场景时把系统桌面图标藏起来，桌面上只剩分区；切走或退出小年桌面时恢复。"));
         return p;
     }
 
@@ -190,7 +190,7 @@ public sealed class SettingsWindow : SheetWindow
         var name = PromptWindow.Ask(copy ? "新场景名称（复制当前场景的分区）" : "新场景名称", copy ? ConfigStore.Config.ActiveScene.Name + " 副本" : "新场景");
         if (string.IsNullOrWhiteSpace(name)) return;
         var scene = AppHost.AddScene(name.Trim(), copy);
-        if (MessageBox.Show(this, $"现在切换到「{scene.Name}」吗？", "简桌", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+        if (MessageBox.Show(this, $"现在切换到「{scene.Name}」吗？", "小年桌面", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
             AppHost.SwitchScene(scene.Id);
     }
 
@@ -243,7 +243,7 @@ public sealed class SettingsWindow : SheetWindow
         {
             int n = scene.Zones.Count;
             if (MessageBox.Show(this, $"删除场景「{scene.Name}」和它的 {n} 个分区？\n文件夹分区对应的文件夹不受影响。删除前会自动存一份快照。",
-                    "简桌", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+                    "小年桌面", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
             AppHost.DeleteScene(scene);
         };
 
@@ -387,9 +387,9 @@ public sealed class SettingsWindow : SheetWindow
     {
         var dlg = new Microsoft.Win32.SaveFileDialog
         {
-            Title = "导出简桌配置",
-            FileName = $"简桌配置-{DateTime.Now:yyyyMMdd}{Backup.Extension}",
-            Filter = $"简桌配置|*{Backup.Extension}",
+            Title = "导出小年桌面配置",
+            FileName = $"小年桌面配置-{DateTime.Now:yyyyMMdd}{Backup.Extension}",
+            Filter = $"小年桌面配置|*{Backup.Extension}",
             DefaultExt = Backup.Extension,
         };
         if (dlg.ShowDialog(this) != true) return;
@@ -400,7 +400,7 @@ public sealed class SettingsWindow : SheetWindow
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, "导出失败：" + ex.Message, "简桌", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(this, "导出失败：" + ex.Message, "小年桌面", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 
@@ -408,8 +408,8 @@ public sealed class SettingsWindow : SheetWindow
     {
         var dlg = new Microsoft.Win32.OpenFileDialog
         {
-            Title = "导入简桌配置",
-            Filter = $"简桌配置|*{Backup.Extension}|所有文件|*.*",
+            Title = "导入小年桌面配置",
+            Filter = $"小年桌面配置|*{Backup.Extension}|所有文件|*.*",
         };
         if (dlg.ShowDialog(this) != true) return;
         RestoreFrom(dlg.FileName, $"「{Path.GetFileName(dlg.FileName)}」");
@@ -418,7 +418,7 @@ public sealed class SettingsWindow : SheetWindow
     private void RestoreFrom(string path, string what)
     {
         if (MessageBox.Show(this, $"用{what}替换现在的全部场景和分区？\n替换前会先自动存一份快照，不满意可以再恢复回来。",
-                "简桌", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
+                "小年桌面", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
         try
         {
             var cfg = Backup.Load(path); // validate before touching anything
@@ -429,7 +429,7 @@ public sealed class SettingsWindow : SheetWindow
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, "无法恢复：" + ex.Message, "简桌", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(this, "无法恢复：" + ex.Message, "小年桌面", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 

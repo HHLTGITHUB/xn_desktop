@@ -37,7 +37,7 @@ public static class Launcher
         }
         catch (Exception ex)
         {
-            MessageBox.Show($"无法打开：{path}\n\n{ex.Message}", "简桌", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show($"无法打开：{path}\n\n{ex.Message}", "小年桌面", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 

@@ -12,8 +12,8 @@
     <!-- the file is xn_desktop.exe; code keeps its DeskZones namespace -->
     <AssemblyName>xn_desktop</AssemblyName>
     <RootNamespace>DeskZones</RootNamespace>
-    <AssemblyTitle>简桌 DeskZones</AssemblyTitle>
-    <Product>DeskZones</Product>
+    <AssemblyTitle>小年桌面</AssemblyTitle>
+    <Product>小年桌面</Product>
     <Version>0.1.0</Version>
     <NoWarn>$(NoWarn);WFO0003</NoWarn>
   </PropertyGroup>

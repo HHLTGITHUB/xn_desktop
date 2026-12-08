@@ -141,7 +141,7 @@ public static class AppHost
         {
             var answer = MessageBox.Show(
                 $"删除分区「{w.Zone.Name}」？\n只是不再在桌面上显示，文件夹 {w.Zone.FolderPath} 和里面的文件都不受影响。",
-                "简桌", MessageBoxButton.OKCancel, MessageBoxImage.Question);
+                "小年桌面", MessageBoxButton.OKCancel, MessageBoxImage.Question);
             if (answer != MessageBoxResult.OK) return;
             Backup.Snapshot($"删除分区「{w.Zone.Name}」前");
             ConfigStore.Config.Zones.Remove(w.Zone);
@@ -153,7 +153,7 @@ public static class AppHost
         {
             var answer = MessageBox.Show(
                 $"删除分区「{w.Zone.Name}」？\n里面的 {w.Zone.Items.Count} 个图标会一起移除（原文件不受影响）。\n删除前会自动存一份快照，可以在设置 → 备份里恢复。",
-                "简桌", MessageBoxButton.OKCancel, MessageBoxImage.Question);
+                "小年桌面", MessageBoxButton.OKCancel, MessageBoxImage.Question);
             if (answer != MessageBoxResult.OK) return;
         }
         Backup.Snapshot($"删除分区「{w.Zone.Name}」前");
