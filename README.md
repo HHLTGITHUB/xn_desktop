@@ -1,10 +1,14 @@
-<p align="center"><img src="tools/icon-preview.png" width="520" alt="小年桌面图标"></p>
-
 # 小年桌面
 
 Windows 桌面整理工具：自由分区 + 拼音程序搜索，界面走苹果式的简洁、磨砂、弹簧动画。免费、开源、没有广告。
 
 作者 X：[@xxuln1](https://x.com/xxuln1)，更新和新功能会先发在这里，欢迎关注。
+
+<p align="center"><img src="docs/desktop.jpg" alt="小年桌面：桌面分区"></p>
+
+双击 Ctrl 搜索程序，支持拼音首字母（`txhy` → 腾讯会议）：
+
+<p align="center"><img src="docs/search.png" width="600" alt="小年桌面：双击 Ctrl 搜索"></p>
 
 ## 下载和运行
 
