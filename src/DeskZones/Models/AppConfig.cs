@@ -1,4 +1,4 @@
-using System.Text.Json.Serialization;
+﻿using System.Text.Json.Serialization;
 
 namespace DeskZones.Models;
 
@@ -124,6 +124,9 @@ public class ZoneConfig
 
     /// <summary>Folder zones only: extensions (".pdf") that new desktop files are moved here by.</summary>
     public List<string> AutoTidyExtensions { get; set; } = new();
+
+    /// <summary>Folder zones only: whether new desktop files are moved here on their own. The list stays when off.</summary>
+    public bool AutoTidyEnabled { get; set; } = true;
 }
 
 public class ZoneItem

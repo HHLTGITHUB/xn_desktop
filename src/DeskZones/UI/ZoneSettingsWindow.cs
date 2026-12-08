@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using DeskZones.Services;
@@ -124,7 +124,23 @@ public sealed class ZoneSettingsWindow : SheetWindow
             folderText.ToolTip = folder;
         };
 
-        Body.Children.Add(Label("自动收纳：桌面上出现这些类型的新文件时，移到这个文件夹"));
+        var toggle = new CheckBox
+        {
+            Content = "自动收纳",
+            IsChecked = zone.AutoTidyEnabled,
+            Style = (Style)Application.Current.Resources["Switch"],
+            Margin = new Thickness(0, 14, 0, 2),
+        };
+        Body.Children.Add(toggle);
+        Body.Children.Add(new TextBlock
+        {
+            Text = "桌面上出现下面这些类型的新文件时，自动移到这个文件夹",
+            FontSize = 11,
+            TextWrapping = TextWrapping.Wrap,
+            Foreground = Theme.Brush(Theme.SubText),
+            Margin = new Thickness(0, 0, 0, 6),
+        });
+        var rules = new StackPanel(); // the list and presets, dimmed while switched off
         var exts = new TextBox
         {
             Text = string.Join(" ", zone.AutoTidyExtensions),
@@ -136,7 +152,7 @@ public sealed class ZoneSettingsWindow : SheetWindow
             zone.AutoTidyExtensions = ParseExtensions(exts.Text);
             ConfigStore.SaveSoon();
         };
-        Body.Children.Add(exts);
+        rules.Children.Add(exts);
 
         var presets = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
         foreach (var (label, list) in AutoTidy.Presets)
@@ -152,7 +168,16 @@ public sealed class ZoneSettingsWindow : SheetWindow
             };
             presets.Children.Add(chip);
         }
-        Body.Children.Add(presets);
+        rules.Children.Add(presets);
+        Body.Children.Add(rules);
+        void ShowState() => rules.Opacity = zone.AutoTidyEnabled ? 1 : 0.45;
+        ShowState();
+        toggle.Click += (_, _) =>
+        {
+            zone.AutoTidyEnabled = toggle.IsChecked == true;
+            ConfigStore.SaveSoon();
+            ShowState();
+        };
 
         Body.Children.Add(new TextBlock
         {

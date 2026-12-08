@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Windows;
 using System.Windows.Threading;
 using DeskZones.Models;
@@ -63,7 +63,7 @@ public static class AutoTidy
 
     public static void Stop() => _watcher?.Dispose();
 
-    public static bool HasRules => ConfigStore.Config.Zones.Any(z => z.FolderPath != null && z.AutoTidyExtensions.Count > 0);
+    public static bool HasRules => ConfigStore.Config.Zones.Any(z => z.FolderPath != null && z.AutoTidyEnabled && z.AutoTidyExtensions.Count > 0);
 
     private static void Enqueue(string path) =>
         Application.Current?.Dispatcher.BeginInvoke(() =>
@@ -113,7 +113,8 @@ public static class AutoTidy
         }
         foreach (var f in files)
         {
-            var zone = MatchZone(f);
+            // one zone asked by hand: its list counts even with automatic tidying off
+            var zone = MatchZone(f, only);
             if (zone == null || (only != null && zone != only) || IsLocked(f)) continue;
             var move = TryMove(f, zone.FolderPath!);
             if (move != null) moves.Add((zone, move));
@@ -145,7 +146,8 @@ public static class AutoTidy
         return n;
     }
 
-    public static ZoneConfig? MatchZone(string path)
+    /// <param name="only">Match only this zone, switched on or not; null = every zone that is switched on.</param>
+    public static ZoneConfig? MatchZone(string path, ZoneConfig? only = null)
     {
         var name = Path.GetFileName(path);
         if (name.Length == 0 || name.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase)) return null;
@@ -163,6 +165,7 @@ public static class AutoTidy
         var dir = Path.GetDirectoryName(path) ?? "";
         return ConfigStore.Config.Zones.FirstOrDefault(z =>
             z.FolderPath != null &&
+            (only != null ? z == only : z.AutoTidyEnabled) &&
             z.AutoTidyExtensions.Contains(ext, StringComparer.OrdinalIgnoreCase) &&
             Directory.Exists(z.FolderPath) &&
             !SamePath(z.FolderPath, dir));
