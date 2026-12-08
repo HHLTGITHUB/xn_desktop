@@ -847,6 +847,10 @@ public partial class ZoneWindow : Window
             // our private copies are named by GUID; hand out a copy with the real name instead
             var dragPath = IsFolder ? path : ShortcutStore.FriendlyCopy(path, v.Item.Name);
             data.SetData(DataFormats.FileDrop, new[] { dragPath });
+            // A folder zone's files really live here: dropped on the desktop or a folder they move out
+            // (even to another drive), like dropping them in. Ctrl still copies; apps such as WeChat copy anyway.
+            if (IsFolder)
+                data.SetData("Preferred DropEffect", new MemoryStream(BitConverter.GetBytes((int)DragDropEffects.Move)));
         }
         v.Lift(true);
         _outgoing = (this, v);
