@@ -343,9 +343,35 @@ public partial class ZoneWindow : Window
 
     private Point CellPos(int col, int row) => new(OffsetX + col * ItemView.CellW, PadTop + row * ItemView.CellH);
 
+    /// <summary>
+    /// The zone got wider or narrower: re-flow the icons in reading order, so a wider zone fills
+    /// its rows and a narrower one wraps them. Positions keep their order (and any gaps) as an
+    /// index, so narrowing and widening again gives back the same layout.
+    /// </summary>
+    private void SyncGrid()
+    {
+        int cols = Cols;
+        int old = Zone.GridCols ?? (Zone.Items.Count == 0 ? cols : Zone.Items.Max(i => i.Col) + 1);
+        if (old > 0 && old != cols)
+        {
+            foreach (var it in Zone.Items)
+            {
+                if (it.Col < 0 || it.Row < 0) continue; // not placed yet
+                int index = it.Row * old + Math.Min(it.Col, old - 1);
+                (it.Col, it.Row) = (index % cols, index / cols);
+            }
+        }
+        if (Zone.GridCols != cols)
+        {
+            Zone.GridCols = cols;
+            ConfigStore.SaveSoon();
+        }
+    }
+
     /// <summary>Keeps every item on its own cell inside the current column count.</summary>
     private void Normalize()
     {
+        SyncGrid();
         int cols = Cols;
         var taken = new HashSet<(int, int)>();
         var misplaced = new List<ZoneItem>();
@@ -464,6 +490,7 @@ public partial class ZoneWindow : Window
 
     private void PlaceAt(ZoneItem item, Point? canvasPoint)
     {
+        SyncGrid();
         int cols = Cols;
         var taken = Zone.Items.Select(i => (i.Col, i.Row)).ToHashSet();
         if (canvasPoint is Point pt)
@@ -536,6 +563,7 @@ public partial class ZoneWindow : Window
 
     public void Sort(SortMode mode)
     {
+        SyncGrid();
         var before = Zone.Items.ToDictionary(i => i, i => (i.Col, i.Row));
         var zh = StringComparer.Create(CultureInfo.GetCultureInfo("zh-CN"), true);
         IEnumerable<ZoneItem> ordered = mode switch
@@ -861,6 +889,7 @@ public partial class ZoneWindow : Window
     /// </summary>
     private void MoveItemTo(ZoneItem item, int col, int row)
     {
+        SyncGrid();
         int cols = Cols;
         var cells = new Dictionary<(int, int), ZoneItem>();
         foreach (var i in Zone.Items)

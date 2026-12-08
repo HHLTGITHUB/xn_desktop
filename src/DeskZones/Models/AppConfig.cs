@@ -108,6 +108,9 @@ public class ZoneConfig
 
     public bool Collapsed { get; set; }
 
+    /// <summary>Columns the items' Col/Row were laid out for; when the zone's width changes they re-flow.</summary>
+    public int? GridCols { get; set; }
+
     /// <summary>Locked zones cannot be moved or resized. Off by default.</summary>
     public bool Locked { get; set; }
 
