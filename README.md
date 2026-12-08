@@ -4,6 +4,8 @@
 
 Windows 桌面整理工具：自由分区 + 拼音程序搜索，界面走苹果式的简洁、磨砂、弹簧动画。免费、开源、没有广告。
 
+作者 X：[@xxuln1](https://x.com/xxuln1)，更新和新功能会先发在这里，欢迎关注。
+
 ## 下载和运行
 
 1. 到 [Releases](../../releases) 下载最新的 `xn_desktop.exe`（自包含单文件，不需要装 .NET）。
@@ -86,6 +88,10 @@ dotnet publish src\DeskZones -c Release -r win-x64 --self-contained true -p:Publ
 
 - 部分电脑上系统模糊 API 不生效，搜索面板会显示为不透明的磨砂底
 - 搜索条在不同缩放的屏幕之间拖动时位置计算还是按主屏，建议放在主屏
+
+## 反馈和关注
+
+有问题或建议，欢迎在 [Issues](../../issues) 里提，或者在 X 上找我：[@xxuln1](https://x.com/xxuln1)。
 
 ## 许可证
 
