@@ -1267,7 +1267,10 @@ public partial class ZoneWindow : Window
         e.Handled = true;
     }
 
-    /// <summary>Explorer rules: Shift = move, Ctrl = copy, otherwise move on the same drive.</summary>
+    /// <summary>
+    /// Explorer rules (Shift = move, Ctrl = copy, otherwise move on the same drive), except that files
+    /// from the desktop are always moved: dropping them here means "put this away", wherever the folder is.
+    /// </summary>
     private bool DecideMove(DragEventArgs e, string[] files)
     {
         bool canMove = (e.AllowedEffects & DragDropEffects.Move) != 0;
@@ -1275,7 +1278,15 @@ public partial class ZoneWindow : Window
         if (!canCopy) return canMove;
         if (!canMove) return false;
         if (files.All(IsInOwnFolder) || ShiftHeld(e)) return true;
-        return !CtrlHeld(e) && FileOps.DefaultIsMove(files[0], Zone.FolderPath!);
+        if (CtrlHeld(e)) return false;
+        return files.All(IsOnDesktop) || FileOps.DefaultIsMove(files[0], Zone.FolderPath!);
+    }
+
+    private static bool IsOnDesktop(string path)
+    {
+        var dir = Path.GetDirectoryName(path.TrimEnd('\\')) ?? "";
+        return AutoTidy.SamePath(dir, AutoTidy.DesktopDir) ||
+               AutoTidy.SamePath(dir, Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory));
     }
 
     private bool IsInOwnFolder(string path) =>
