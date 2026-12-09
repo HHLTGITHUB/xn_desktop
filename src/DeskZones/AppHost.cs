@@ -23,7 +23,6 @@ public static class AppHost
 
     private static SearchWindow? _search;
     private static SearchPill? _pill;
-    private static int _switchVersion;
     private static DispatcherTimer? _displayTimer;
 
     public static void ShowAll()
@@ -36,9 +35,19 @@ public static class AppHost
             Application.Current?.Dispatcher.BeginInvoke(OnDisplaysChanged);
     }
 
-    private static void OpenSceneZones()
+    /// <summary>Opens the active scene's zones; they fade in together once all are drawn.</summary>
+    private static void OpenSceneZones(Action? alongside = null)
     {
-        foreach (var z in ConfigStore.Config.Zones) OpenZone(z);
+        ZoneWindow.HoldReveal = true;
+        try
+        {
+            foreach (var z in ConfigStore.Config.Zones) OpenZone(z);
+        }
+        finally
+        {
+            ZoneWindow.HoldReveal = false;
+        }
+        ZoneWindow.RevealWhenReady(alongside);
     }
 
     private static ZoneWindow OpenZone(ZoneConfig z)
@@ -210,19 +219,15 @@ public static class AppHost
         cfg.ActiveSceneId = id;
         ConfigStore.SaveSoon();
 
-        int version = ++_switchVersion;
-        bool any = Zones.Count > 0;
-        foreach (var z in Zones.ToList()) z.CloseAnimated();
-        // let the old zones fade out before the new set fades in
-        var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(any ? 200 : 0) };
-        t.Tick += (_, _) =>
+        // The new zones are drawn out of sight first (the old ones stay put meanwhile), then the two
+        // sets cross-fade. A newer switch before that closes the unseen zones right away.
+        foreach (var z in Zones.Where(z => !z.IsRevealed).ToList()) z.CloseAnimated(); // an unfinished switch
+        var old = Zones.ToList();
+        OpenSceneZones(alongside: () =>
         {
-            t.Stop();
-            if (version != _switchVersion) return; // a newer switch took over
-            OpenSceneZones();
+            foreach (var z in old) z.CloseAnimated();
             ApplyDesktopIcons();
-        };
-        t.Start();
+        });
         Hud.Show(scene.Name, HintFor(scene.Hotkey, "切换到这个场景") ?? "已切换场景");
         ScenesChanged?.Invoke();
     }
@@ -323,7 +328,6 @@ public static class AppHost
     {
         SetEditMode(false);
         ZonesHidden = false;
-        ++_switchVersion;
         foreach (var z in Zones.ToList()) z.Close();
         bool iconsHidden = ConfigStore.Config.IconsHiddenByApp;
         cfg.IconsHiddenByApp = iconsHidden; // that is a fact about this desktop, not about the backup

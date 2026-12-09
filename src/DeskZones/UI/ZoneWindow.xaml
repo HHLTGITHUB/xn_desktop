@@ -11,11 +11,7 @@
         </ControlTemplate>
     </Window.Resources>
 
-    <Grid x:Name="Root" RenderTransformOrigin="0.5,0.5" Opacity="0">
-        <Grid.RenderTransform>
-            <ScaleTransform x:Name="RootScale" ScaleX="0.96" ScaleY="0.96"/>
-        </Grid.RenderTransform>
-
+    <Grid x:Name="Root">
         <Border x:Name="Glass" CornerRadius="8"/>
         <Border x:Name="Tint" CornerRadius="8"/>
         <Border x:Name="ImageLayer" CornerRadius="8"/>

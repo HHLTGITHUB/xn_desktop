@@ -67,6 +67,13 @@ public partial class ZoneWindow : Window
     private bool _displaced; // parked on the primary screen because its monitor is gone
     private bool _closing;
 
+    // appearing: drawn while cloaked, then faded in by the compositor together with the zones opened with it
+    private bool _drawn, _revealed;
+    private Action? _stopFade;
+    /// <summary>Set while a whole scene is being opened, so its zones appear together.</summary>
+    internal static bool HoldReveal;
+    private static Action? _onReveal;
+
     // folder zone
     private FileSystemWatcher? _watcher;
     private readonly DispatcherTimer _syncTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
@@ -88,6 +95,7 @@ public partial class ZoneWindow : Window
 
         SourceInitialized += (_, _) =>
         {
+            LayeredFade.Cloak(Handle, true); // shown only once drawn, see RevealWhenReady
             DesktopPinner.Pin(this);
             Backdrop.Apply(this, Theme.IsDark, blur: false);
             PlaceOnScreen(AppHost.Zones.Count(z => z.IsDisplaced));
@@ -96,8 +104,16 @@ public partial class ZoneWindow : Window
         {
             Layout(false);
             UpdateGlass();
-            AppearAnimation(true);
+            // in case the first frame never reports in
+            var fallback = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
+            fallback.Tick += (_, _) =>
+            {
+                fallback.Stop();
+                MarkDrawn();
+            };
+            fallback.Start();
         };
+        ContentRendered += (_, _) => MarkDrawn();
         SizeChanged += (_, _) =>
         {
             Layout(true);
@@ -109,6 +125,7 @@ public partial class ZoneWindow : Window
         WallpaperGlass.Changed += UpdateGlass;
         Closed += (_, _) =>
         {
+            _closing = true; // a fade that ends later must not close it again
             Theme.Changed -= OnThemeChanged;
             AppHost.EditModeChanged -= OnEditModeChanged;
             WallpaperGlass.Changed -= UpdateGlass;
@@ -256,36 +273,99 @@ public partial class ZoneWindow : Window
         foreach (var v in _views) v.ApplyTheme();
     }
 
-    private void AppearAnimation(bool show, Action? done = null)
+    private void MarkDrawn()
     {
-        var ease = new QuinticEase { EasingMode = EasingMode.EaseOut };
-        var fade = new DoubleAnimation(show ? 1 : 0, TimeSpan.FromMilliseconds(show ? 260 : 180)) { EasingFunction = ease };
-        if (done != null) fade.Completed += (_, _) => done();
-        var scale = new DoubleAnimation(show ? 1 : 0.94, TimeSpan.FromMilliseconds(show ? 380 : 180)) { EasingFunction = ease };
-        Root.BeginAnimation(OpacityProperty, fade);
-        RootScale.BeginAnimation(ScaleTransform.ScaleXProperty, scale);
-        RootScale.BeginAnimation(ScaleTransform.ScaleYProperty, scale);
+        if (_drawn) return;
+        _drawn = true;
+        RevealWhenReady();
+    }
+
+    /// <summary>
+    /// Fades in every zone that is drawn and not yet on screen, all at once, when none is still
+    /// being drawn. <paramref name="alongside"/> runs at that moment (a scene switch fades the old zones out).
+    /// </summary>
+    internal bool IsRevealed => _revealed;
+
+    internal static void RevealWhenReady(Action? alongside = null)
+    {
+        if (alongside != null) _onReveal = alongside;
+        if (HoldReveal) return;
+        var waiting = AppHost.Zones.Where(z => !z._closing && !z._revealed).ToList();
+        if (waiting.Any(z => !z._drawn)) return;
+        // a moment for the last frame to reach the window while it is still cloaked
+        var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(waiting.Count > 0 ? 40 : 0) };
+        t.Tick += (_, _) =>
+        {
+            t.Stop();
+            var go = waiting.Where(z => !z._closing && !z._revealed).ToList();
+            var handles = new List<IntPtr>();
+            foreach (var z in go)
+            {
+                z._revealed = true;
+                LayeredFade.SetAlpha(z.Handle, 0);
+                LayeredFade.Cloak(z.Handle, false);
+                handles.Add(z.Handle);
+            }
+            var stop = handles.Count > 0 ? LayeredFade.Run(handles, 0, 1, 280) : null;
+            foreach (var z in go) z._stopFade = stop;
+            var along = _onReveal;
+            _onReveal = null;
+            along?.Invoke();
+        };
+        t.Start();
     }
 
     public void CloseAnimated()
     {
         if (_closing) return;
         _closing = true;
-        AppearAnimation(false, Close);
+        _stopFade?.Invoke();
+        if (!_revealed)
+        {
+            Close(); // never shown: nothing to fade
+            return;
+        }
+        LayeredFade.Run(new[] { Handle }, 1, 0, 180, () =>
+        {
+            // out of sight now; tearing the window down can wait until the other zones finish fading in
+            LayeredFade.Cloak(Handle, true);
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, Close);
+        });
     }
 
     /// <summary>For "hide all zones": fade out and hide, keeping the window.</summary>
-    public void HideAnimated() => AppearAnimation(false, () =>
+    public void HideAnimated()
     {
-        if (!AppHost.ZonesHidden) return; // shown again meanwhile
-        Hide();
-    });
+        _stopFade?.Invoke();
+        _stopFade = LayeredFade.Run(new[] { Handle }, 1, 0, 180, () =>
+        {
+            if (AppHost.ZonesHidden) Hide();
+            else LayeredFade.SetAlpha(Handle, 1); // shown again meanwhile
+        });
+    }
 
     public void ShowAnimated()
     {
         if (_closing) return;
+        _stopFade?.Invoke();
+        if (IsVisible)
+        {
+            _stopFade = LayeredFade.Run(new[] { Handle }, 0, 1, 280);
+            return;
+        }
+        LayeredFade.Cloak(Handle, true);
         Show();
-        AppearAnimation(true);
+        // let WPF put its frame up while cloaked, then fade in from transparent
+        var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(60) };
+        t.Tick += (_, _) =>
+        {
+            t.Stop();
+            if (_closing || AppHost.ZonesHidden) return; // hidden again meanwhile
+            LayeredFade.SetAlpha(Handle, 0);
+            LayeredFade.Cloak(Handle, false);
+            _stopFade = LayeredFade.Run(new[] { Handle }, 0, 1, 280);
+        };
+        t.Start();
     }
 
     private void OnEditModeChanged()
