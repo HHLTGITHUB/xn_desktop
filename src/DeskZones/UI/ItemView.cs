@@ -17,6 +17,7 @@ public sealed class ItemView : Grid
     public ZoneItem Item { get; }
 
     private readonly Border _hover;
+    private readonly Border _selected;
     private readonly Image _icon;
     private readonly TextBlock _label;
     private readonly Border _badge;
@@ -37,6 +38,14 @@ public sealed class ItemView : Grid
         ToolTip = item.Name;
         ToolTipService.SetInitialShowDelay(this, 900);
 
+        _selected = new Border
+        {
+            CornerRadius = new CornerRadius(10),
+            Margin = new Thickness(4),
+            BorderThickness = new Thickness(1),
+            Visibility = Visibility.Collapsed,
+        };
+        Children.Add(_selected);
         _hover = new Border { CornerRadius = new CornerRadius(10), Margin = new Thickness(4), Opacity = 0 };
         Children.Add(_hover);
 
@@ -106,8 +115,20 @@ public sealed class ItemView : Grid
         _icon.Source = IconLoader.Get(Item.Path);
     }
 
+    public bool IsSelected { get; private set; }
+
+    /// <summary>Part of the rubber-band / Ctrl+click selection: a soft accent tile.</summary>
+    public void SetSelected(bool on)
+    {
+        if (IsSelected == on) return;
+        IsSelected = on;
+        _selected.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     public void ApplyTheme()
     {
+        _selected.Background = Theme.Brush(Theme.Accent, 0.22);
+        _selected.BorderBrush = Theme.Brush(Theme.Accent, 0.55);
         _hover.Background = Theme.Brush(Theme.Hover);
         _label.Foreground = Theme.Brush(Theme.Text);
     }

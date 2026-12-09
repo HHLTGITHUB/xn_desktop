@@ -20,7 +20,7 @@ internal sealed class DragGhost
     private readonly Point _grab; // where the icon was grabbed, in its own DIPs
     private IntPtr _hwnd;
 
-    private DragGhost(ImageSource picture, Size size, Point grab)
+    private DragGhost(ImageSource picture, Size size, Point grab, int count)
     {
         _grab = grab;
         var image = new Image
@@ -42,7 +42,7 @@ internal sealed class DragGhost
             ShowActivated = false,
             Topmost = true,
             SizeToContent = SizeToContent.WidthAndHeight,
-            Content = image,
+            Content = count > 1 ? WithCount(image, count) : image,
             Left = -10000,
             Top = -10000,
         };
@@ -55,8 +55,37 @@ internal sealed class DragGhost
         };
     }
 
+    /// <summary>Several icons travel together: the grabbed one, with how many in a badge.</summary>
+    private static UIElement WithCount(Image image, int count)
+    {
+        var badge = new Border
+        {
+            MinWidth = 22,
+            Height = 22,
+            Padding = new Thickness(6, 0, 6, 0),
+            CornerRadius = new CornerRadius(11),
+            Background = new SolidColorBrush(Color.FromRgb(0x0A, 0x84, 0xFF)),
+            BorderBrush = Brushes.White,
+            BorderThickness = new Thickness(1.5),
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(0, Pad - 4, Pad + 8, 0),
+            Effect = new DropShadowEffect { BlurRadius = 6, ShadowDepth = 1, Direction = 270, Opacity = 0.3 },
+            Child = new TextBlock
+            {
+                Text = count.ToString(),
+                Foreground = Brushes.White,
+                FontSize = 12,
+                FontWeight = FontWeights.SemiBold,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+            },
+        };
+        return new Grid { Children = { image, badge } };
+    }
+
     /// <summary>Snapshots <paramref name="view"/> as it looks now and shows it under the cursor.</summary>
-    public static DragGhost Start(FrameworkElement view, Point grabInView)
+    public static DragGhost Start(FrameworkElement view, Point grabInView, int count = 1)
     {
         var dpi = VisualTreeHelper.GetDpi(view);
         // everything the view draws (icon, name, hover tile), in its own coordinates
@@ -75,7 +104,7 @@ internal sealed class DragGhost
         bmp.Render(dv);
         bmp.Freeze();
 
-        var ghost = new DragGhost(bmp, size, grabInView);
+        var ghost = new DragGhost(bmp, size, grabInView, count);
         ghost._win.Show();
         ghost.Follow();
         return ghost;

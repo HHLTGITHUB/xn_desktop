@@ -9,7 +9,7 @@ namespace DeskZones.Native;
 /// </summary>
 internal static class FileOps
 {
-    private const uint FO_MOVE = 1, FO_COPY = 2;
+    private const uint FO_MOVE = 1, FO_COPY = 2, FO_DELETE = 3;
     private const ushort FOF_ALLOWUNDO = 0x40, FOF_NOCONFIRMMKDIR = 0x200;
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
@@ -39,6 +39,20 @@ internal static class FileOps
             pFrom = from,
             pTo = destDir + "\0\0",
             fFlags = (ushort)(FOF_ALLOWUNDO | FOF_NOCONFIRMMKDIR),
+        };
+        return SHFileOperation(ref op) == 0 && !op.fAnyOperationsAborted;
+    }
+
+    /// <summary>Into the recycle bin, as Explorer's Delete key does.</summary>
+    public static bool Recycle(IEnumerable<string> paths, IntPtr owner)
+    {
+        var op = new SHFILEOPSTRUCT
+        {
+            hwnd = owner,
+            wFunc = FO_DELETE,
+            pFrom = string.Join('\0', paths) + "\0\0",
+            pTo = "\0\0",
+            fFlags = FOF_ALLOWUNDO,
         };
         return SHFileOperation(ref op) == 0 && !op.fAnyOperationsAborted;
     }

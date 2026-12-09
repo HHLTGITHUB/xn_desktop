@@ -47,7 +47,15 @@ public partial class ZoneWindow : Window
 
     // An icon of ours being dragged (OLE, so it can also go to other apps). Drops on our own zones move it.
     private const string ItemFormat = "DeskZones.ZoneItem";
-    private static (ZoneWindow Zone, ItemView View)? _outgoing;
+    private static (ZoneWindow Zone, ItemView View, List<ItemView> Group)? _outgoing;
+
+    // selection (rubber band, Ctrl+click): what drag-out, Delete and the right-click menu act on
+    private readonly HashSet<ItemView> _selection = new();
+    private System.Windows.Shapes.Rectangle? _band;
+    private Point _bandStart;
+    private bool _banding;
+    private HashSet<ItemView>? _bandBase;
+    private bool _pressWasSelected; // pressed an icon that was already selected: a plain click narrows to it
 
     // window move state
     private bool _moving;
@@ -156,6 +164,13 @@ public partial class ZoneWindow : Window
             else if (e.Key == Key.Escape) EndRename(false);
         };
         TitleEditor.LostKeyboardFocus += (_, _) => EndRename(true);
+
+        // rubber band: press on an empty spot and drag; items handle their own presses
+        Scroller.AddHandler(MouseLeftButtonDownEvent, new MouseButtonEventHandler(Band_MouseDown), true);
+        Scroller.MouseMove += Band_MouseMove;
+        Scroller.MouseLeftButtonUp += (_, _) => EndBand();
+        Scroller.LostMouseCapture += (_, _) => EndBand();
+        KeyDown += OnKeyDown;
 
         foreach (var corner in new[] { CornerTL, CornerTR, CornerBL, CornerBR })
         {
@@ -413,6 +428,14 @@ public partial class ZoneWindow : Window
         v.MouseRightButtonUp += (_, e) =>
         {
             e.Handled = true;
+            ClaimSelection();
+            if (v.IsSelected && _selection.Count > 1)
+            {
+                ShowSelectionMenu();
+                return;
+            }
+            ClearSelection();
+            Select(v, true);
             ShowItemMenu(v);
         };
         v.RemoveRequested += RemoveItem;
@@ -447,7 +470,7 @@ public partial class ZoneWindow : Window
     /// An item was dragged here from another zone in edit mode.
     /// Returns true when the source should drop its copy (the item moved), false when it stays there too.
     /// </summary>
-    public bool ReceiveFromZone(ZoneWindow source, ZoneItem item, Point at)
+    public bool ReceiveFromZone(ZoneWindow source, ZoneItem item, Point? at)
     {
         if (!IsFolder && !source.IsFolder)
         {
@@ -467,7 +490,7 @@ public partial class ZoneWindow : Window
         if (IsFolder && source.IsFolder)
         {
             // folder → folder: really move the file
-            _pendingPlacement[Path.Combine(Zone.FolderPath!, Path.GetFileName(item.Path))] = at;
+            if (at is Point p) _pendingPlacement[Path.Combine(Zone.FolderPath!, Path.GetFileName(item.Path))] = p;
             FileOps.Transfer(new[] { item.Path }, Zone.FolderPath!, move: true, Handle);
             SyncFolder(false);
             source.SyncFolder(false);
@@ -527,6 +550,7 @@ public partial class ZoneWindow : Window
     private void FadeOutView(ItemView v)
     {
         _views.Remove(v);
+        _selection.Remove(v);
         var anim = new DoubleAnimation(0, TimeSpan.FromMilliseconds(180)) { EasingFunction = new CubicEase() };
         anim.Completed += (_, _) =>
         {
@@ -543,6 +567,7 @@ public partial class ZoneWindow : Window
     private void DetachItem(ItemView v)
     {
         _views.Remove(v);
+        _selection.Remove(v);
         Zone.Items.Remove(v.Item);
         ItemsCanvas.Children.Remove(v);
         Layout(true);
@@ -749,6 +774,7 @@ public partial class ZoneWindow : Window
     {
         foreach (var v in _views.ToList()) ItemsCanvas.Children.Remove(v);
         _views.Clear();
+        _selection.Clear();
         var old = IsFolder ? new List<ZoneItem>() : Zone.Items.ToList();
         Zone.Items.Clear();
         foreach (var it in old) ShortcutStore.Release(it.Path);
@@ -771,8 +797,27 @@ public partial class ZoneWindow : Window
     {
         var v = (ItemView)sender;
         e.Handled = true;
+        ClaimSelection();
+        bool ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
+        _pressWasSelected = false;
+        if (ctrl)
+        {
+            Select(v, !v.IsSelected); // Ctrl+click adds or takes away one icon
+            if (!v.IsSelected) return;
+        }
+        else if (!v.IsSelected)
+        {
+            ClearSelection();
+            Select(v, true);
+        }
+        else
+        {
+            _pressWasSelected = true;
+        }
+
         if (AppHost.EditMode)
         {
+            if (ctrl) return;
             _dragView = v;
             _dragStart = e.GetPosition(ItemsCanvas);
             _dragOrigin = v.CurrentPosition();
@@ -784,7 +829,7 @@ public partial class ZoneWindow : Window
         _pressView = v;
         _pressPoint = e.GetPosition(this);
         _pressInView = e.GetPosition(v);
-        if (!ConfigStore.Config.SingleClickLaunch && e.ClickCount == 2)
+        if (!ctrl && !ConfigStore.Config.SingleClickLaunch && e.ClickCount == 2)
         {
             _pressView = null;
             Launcher.Launch(v.Item.Path);
@@ -822,31 +867,44 @@ public partial class ZoneWindow : Window
     private void DragOut(ItemView v)
     {
         v.Press(false);
-        var path = v.Item.Path;
+        // dragging one of several selected icons takes them all; the grabbed one leads
+        var group = v.IsSelected && _selection.Count > 1 ? SelectedInOrder() : new List<ItemView> { v };
+        group.Remove(v);
+        group.Insert(0, v);
+
         var data = new DataObject();
-        data.SetData(ItemFormat, v.Item.Id); // our own zones: move the icon
+        data.SetData(ItemFormat, string.Join("|", group.Select(g => g.Item.Id))); // our own zones: move the icons
+        var files = new List<string>();
+        foreach (var g in group)
+        {
+            var path = g.Item.Path;
+            if (path.StartsWith(Launcher.AppsFolderPrefix, StringComparison.OrdinalIgnoreCase) ||
+                !(File.Exists(path) || Directory.Exists(path))) continue;
+            // our private copies are named by GUID; hand out a copy with the real name instead
+            files.Add(IsFolder ? path : ShortcutStore.FriendlyCopy(path, g.Item.Name));
+        }
         var allowed = DragDropEffects.Copy;
-        if (!path.StartsWith(Launcher.AppsFolderPrefix, StringComparison.OrdinalIgnoreCase) &&
-            (File.Exists(path) || Directory.Exists(path)))
+        if (files.Count > 0)
         {
             // A shortcut zone's .lnk is our private copy: others may copy it, never move it away.
             allowed = IsFolder
                 ? DragDropEffects.Copy | DragDropEffects.Move | DragDropEffects.Link
                 : DragDropEffects.Copy | DragDropEffects.Link;
-            // our private copies are named by GUID; hand out a copy with the real name instead
-            var dragPath = IsFolder ? path : ShortcutStore.FriendlyCopy(path, v.Item.Name);
-            data.SetData(DataFormats.FileDrop, new[] { dragPath });
+            data.SetData(DataFormats.FileDrop, files.ToArray());
             // A folder zone's files really live here: dropped on the desktop or a folder they move out
             // (even to another drive), like dropping them in. Ctrl still copies; apps such as WeChat copy anyway.
             if (IsFolder)
                 data.SetData("Preferred DropEffect", new MemoryStream(BitConverter.GetBytes((int)DragDropEffects.Move)));
         }
         // a floating copy follows the cursor, so the icon leaves the zone smoothly;
-        // the icon itself stays faintly in its cell until the drop decides where it goes
-        var ghost = DragGhost.Start(v, _pressInView);
-        v.BeginAnimation(OpacityProperty, null);
-        v.Opacity = 0.3;
-        _outgoing = (this, v);
+        // the icons themselves stay faintly in their cells until the drop decides where they go
+        var ghost = DragGhost.Start(v, _pressInView, group.Count);
+        foreach (var g in group)
+        {
+            g.BeginAnimation(OpacityProperty, null);
+            g.Opacity = 0.3;
+        }
+        _outgoing = (this, v, group);
         GiveFeedbackEventHandler arrow = (_, e) =>
         {
             ghost.Follow();
@@ -871,12 +929,15 @@ public partial class ZoneWindow : Window
             _overOwnZone = false;
             ghost.Close();
         }
-        // moved away by the drop target (a folder zone's file): leave it hidden until the sync removes it
-        bool gone = IsFolder && !File.Exists(path) && !Directory.Exists(path);
-        if (!gone)
-            v.BeginAnimation(OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(180)));
-        else
-            v.Opacity = 0;
+        foreach (var g in group)
+        {
+            // moved away by the drop target (a folder zone's file): leave it hidden until the sync removes it
+            bool gone = IsFolder && !File.Exists(g.Item.Path) && !Directory.Exists(g.Item.Path);
+            if (!gone)
+                g.BeginAnimation(OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(180)));
+            else
+                g.Opacity = 0;
+        }
         Panel.SetZIndex(v, 0);
         _dragView = null;
         _dragging = false;
@@ -940,7 +1001,9 @@ public partial class ZoneWindow : Window
             v.Press(false);
             var wasPress = _pressView == v;
             _pressView = null;
-            if (wasPress && ConfigStore.Config.SingleClickLaunch && v.IsMouseOver)
+            if (wasPress) NarrowSelection(v);
+            if (wasPress && ConfigStore.Config.SingleClickLaunch && v.IsMouseOver &&
+                (Keyboard.Modifiers & ModifierKeys.Control) == 0)
                 Launcher.Launch(v.Item.Path);
             return;
         }
@@ -949,7 +1012,11 @@ public partial class ZoneWindow : Window
         var wasDragging = _dragging;
         _dragView = null;
         _dragging = false;
-        if (!wasDragging) return;
+        if (!wasDragging)
+        {
+            NarrowSelection(v);
+            return;
+        }
 
         v.Lift(false);
         Panel.SetZIndex(v, 0);
@@ -969,6 +1036,323 @@ public partial class ZoneWindow : Window
         var center = v.CurrentPosition() + new Vector(ItemView.CellW / 2, ItemView.CellH / 2);
         var (col, row) = CellFromPoint(center);
         MoveItemTo(v.Item, col, row);
+    }
+
+    // ───────────────────────── selection ─────────────────────────
+
+    private void Select(ItemView v, bool on)
+    {
+        v.SetSelected(on);
+        if (on) _selection.Add(v);
+        else _selection.Remove(v);
+    }
+
+    public void ClearSelection()
+    {
+        foreach (var v in _selection) v.SetSelected(false);
+        _selection.Clear();
+    }
+
+    /// <summary>One selection at a time across zones; keys (Delete, Ctrl+A…) come to this zone.</summary>
+    private void ClaimSelection()
+    {
+        foreach (var z in AppHost.Zones)
+            if (z != this) z.ClearSelection();
+        Focus();
+    }
+
+    /// <summary>A plain click on one of several selected icons leaves just that one selected.</summary>
+    private void NarrowSelection(ItemView v)
+    {
+        if (!_pressWasSelected || (Keyboard.Modifiers & ModifierKeys.Control) != 0) return;
+        _pressWasSelected = false;
+        ClearSelection();
+        Select(v, true);
+    }
+
+    private List<ItemView> SelectedInOrder() =>
+        _selection.Where(_views.Contains).OrderBy(v => v.Item.Row).ThenBy(v => v.Item.Col).ToList();
+
+    private static ItemView? ItemOf(DependencyObject? d)
+    {
+        for (; d != null; d = d is Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
+            if (d is ItemView v) return v;
+        return null;
+    }
+
+    private void Band_MouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (ItemOf(e.OriginalSource as DependencyObject) != null) return;
+        e.Handled = true;
+        ClaimSelection();
+        if ((Keyboard.Modifiers & ModifierKeys.Control) == 0) ClearSelection();
+        _bandBase = new HashSet<ItemView>(_selection);
+        _bandStart = e.GetPosition(ItemsCanvas);
+        _banding = true;
+        Scroller.CaptureMouse();
+    }
+
+    private void Band_MouseMove(object sender, MouseEventArgs e)
+    {
+        if (!_banding) return;
+        if (e.LeftButton != MouseButtonState.Pressed)
+        {
+            EndBand();
+            return;
+        }
+        // keep going past the bottom or top edge of a zone that scrolls
+        var inView = e.GetPosition(Scroller);
+        if (inView.Y > Scroller.ActualHeight) Scroller.ScrollToVerticalOffset(Scroller.VerticalOffset + 10);
+        else if (inView.Y < 0) Scroller.ScrollToVerticalOffset(Scroller.VerticalOffset - 10);
+
+        var r = new Rect(_bandStart, e.GetPosition(ItemsCanvas));
+        if (_band == null)
+        {
+            if (r.Width < 4 && r.Height < 4) return;
+            _band = new System.Windows.Shapes.Rectangle
+            {
+                Fill = Theme.Brush(Theme.Accent, 0.12),
+                Stroke = Theme.Brush(Theme.Accent, 0.7),
+                StrokeThickness = 1,
+                RadiusX = 3,
+                RadiusY = 3,
+                IsHitTestVisible = false,
+            };
+            Panel.SetZIndex(_band, 200);
+            ItemsCanvas.Children.Add(_band);
+        }
+        Canvas.SetLeft(_band, r.X);
+        Canvas.SetTop(_band, r.Y);
+        _band.Width = r.Width;
+        _band.Height = r.Height;
+
+        foreach (var v in _views)
+        {
+            var cell = new Rect(v.CurrentPosition(), new Size(ItemView.CellW, ItemView.CellH));
+            cell.Inflate(-12, -8); // touching the icon or its name, not just the empty cell margin
+            Select(v, _bandBase!.Contains(v) || r.IntersectsWith(cell));
+        }
+    }
+
+    private void EndBand()
+    {
+        if (!_banding) return;
+        _banding = false;
+        if (Scroller.IsMouseCaptured) Scroller.ReleaseMouseCapture();
+        if (_band != null)
+        {
+            ItemsCanvas.Children.Remove(_band);
+            _band = null;
+        }
+        _bandBase = null;
+    }
+
+    private void OnKeyDown(object sender, KeyEventArgs e)
+    {
+        if (TitleEditor.IsKeyboardFocusWithin) return;
+        bool ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
+        if (e.Key == Key.A && ctrl)
+        {
+            foreach (var v in _views) Select(v, true);
+        }
+        else if (e.Key == Key.Escape)
+        {
+            ClearSelection();
+        }
+        else if (_selection.Count == 0)
+        {
+            return;
+        }
+        else if (e.Key == Key.Delete)
+        {
+            DeleteSelection();
+        }
+        else if (e.Key == Key.Enter)
+        {
+            foreach (var v in SelectedInOrder()) Launcher.Launch(v.Item.Path);
+        }
+        else if (e.Key == Key.C && ctrl)
+        {
+            CopySelection();
+        }
+        else
+        {
+            return;
+        }
+        e.Handled = true;
+    }
+
+    /// <summary>Ctrl+C: the files, ready to paste in Explorer or a chat.</summary>
+    private void CopySelection()
+    {
+        var files = new System.Collections.Specialized.StringCollection();
+        foreach (var v in SelectedInOrder())
+        {
+            var p = v.Item.Path;
+            if (File.Exists(p) || Directory.Exists(p))
+                files.Add(IsFolder ? p : ShortcutStore.FriendlyCopy(p, v.Item.Name));
+        }
+        if (files.Count == 0) return;
+        try
+        {
+            Clipboard.SetFileDropList(files);
+            ShowToast($"已复制 {files.Count} 项", null);
+        }
+        catch
+        {
+            // the clipboard is busy; try again
+        }
+    }
+
+    /// <summary>
+    /// Folder zone: the files go to the recycle bin (Explorer's own delete).
+    /// Shortcut zone: the entries leave the zone, with an undo; the programs themselves are untouched.
+    /// </summary>
+    private void DeleteSelection()
+    {
+        var group = SelectedInOrder();
+        if (group.Count == 0) return;
+        if (IsFolder)
+        {
+            FileOps.Recycle(group.Select(g => g.Item.Path), Handle);
+            ScheduleSync();
+            return;
+        }
+        var removed = group.Select(g => (g.Item, g.Item.Col, g.Item.Row)).ToList();
+        ClearSelection();
+        foreach (var g in group)
+        {
+            Zone.Items.Remove(g.Item);
+            FadeOutView(g);
+        }
+        ConfigStore.SaveSoon();
+        bool undone = false;
+        ShowToast($"已从分区移除 {group.Count} 项", () =>
+        {
+            undone = true;
+            foreach (var (item, c, r) in removed)
+            {
+                (item.Col, item.Row) = (c, r);
+                Zone.Items.Add(item);
+                ShowNewView(item);
+            }
+            Layout(true);
+            ConfigStore.SaveSoon();
+        });
+        var release = new DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };
+        release.Tick += (_, _) =>
+        {
+            release.Stop();
+            if (!undone)
+                foreach (var (item, _, _) in removed) ShortcutStore.Release(item.Path);
+        };
+        release.Start();
+    }
+
+    private void ShowSelectionMenu()
+    {
+        var group = SelectedInOrder();
+        var paths = group.Select(g => g.Item.Path).ToList();
+        var count = $"（{group.Count} 项）";
+        // a folder zone's files share one folder: Explorer's own menu (复制、剪切、删除、压缩、发送到…)
+        if (IsFolder && ShellContextMenu.Show(this, paths, Array.Empty<ShellContextMenu.Extra>()))
+        {
+            ScheduleSync();
+            return;
+        }
+        var menu = new ContextMenu();
+        menu.Items.Add(Menu("打开" + count, () =>
+        {
+            foreach (var p in paths) Launcher.Launch(p);
+        }));
+        if (paths.Any(p => File.Exists(p) || Directory.Exists(p)))
+            menu.Items.Add(Menu("复制" + count, CopySelection));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(Menu((IsFolder ? "删除" : "从分区移除") + count, DeleteSelection));
+        menu.PlacementTarget = this;
+        menu.IsOpen = true;
+    }
+
+    /// <summary>Several of our icons dropped on a zone: moved together, in their order, from the drop cell on.</summary>
+    private void DropGroup(ZoneWindow src, List<ItemView> group, Point center)
+    {
+        var (col, row) = CellFromPoint(center);
+        if (src == this)
+        {
+            foreach (var g in group)
+            {
+                g.BeginAnimation(OpacityProperty, null);
+                g.Opacity = 1;
+            }
+            MoveItemsTo(group.Select(g => g.Item).ToList(), col, row);
+            return;
+        }
+        if (IsFolder && !src.IsFolder)
+        {
+            ShowToast("快捷方式不能放进文件夹分区", null);
+            return;
+        }
+        if (IsFolder)
+        {
+            // folder → folder: one Explorer move for all of them
+            var paths = group.Select(g => g.Item.Path).ToList();
+            _pendingPlacement[Path.Combine(Zone.FolderPath!, Path.GetFileName(paths[0].TrimEnd('\\')))] = center;
+            FileOps.Transfer(paths, Zone.FolderPath!, move: true, Handle);
+            SyncFolder(false);
+            src.SyncFolder(false);
+            return;
+        }
+        if (src.IsFolder)
+        {
+            // pin files from a folder zone; the files stay where they are
+            Point? next = center;
+            foreach (var g in group)
+            {
+                AddItem(g.Item.Name, g.Item.Path, next);
+                next = null;
+            }
+            return;
+        }
+        var items = new List<ZoneItem>();
+        foreach (var g in group)
+        {
+            src.DetachItem(g);
+            g.Item.Col = g.Item.Row = -1;
+            PlaceAt(g.Item, null);
+            Zone.Items.Add(g.Item);
+            ShowNewView(g.Item);
+            items.Add(g.Item);
+        }
+        if (Zone.Collapsed) ToggleCollapse();
+        MoveItemsTo(items, col, row);
+    }
+
+    /// <summary>Puts several items on consecutive cells from (col, row); whoever sat there moves along after them.</summary>
+    private void MoveItemsTo(List<ZoneItem> items, int col, int row)
+    {
+        if (items.Count == 1)
+        {
+            MoveItemTo(items[0], col, row);
+            return;
+        }
+        SyncGrid();
+        int cols = Cols;
+        var moving = items.ToHashSet();
+        var cells = new Dictionary<(int, int), ZoneItem>();
+        foreach (var i in Zone.Items)
+            if (!moving.Contains(i)) cells.TryAdd((i.Col, i.Row), i);
+        (int, int) At(int n) => (n % cols, n / cols);
+        var queue = new Queue<ZoneItem>(items);
+        for (int idx = row * cols + col; queue.Count > 0; idx++)
+        {
+            var cell = At(idx);
+            if (cells.TryGetValue(cell, out var occupant)) queue.Enqueue(occupant);
+            var it = queue.Dequeue();
+            (it.Col, it.Row) = cell;
+            cells[cell] = it;
+        }
+        Layout(true);
+        ConfigStore.SaveSoon();
     }
 
     // ───────────────────────── header: move, rename, collapse ─────────────────────────
@@ -1297,6 +1681,11 @@ public partial class ZoneWindow : Window
             var src = o.Zone;
             var off = src._pressInView;
             var center = e.GetPosition(ItemsCanvas) - (Vector)off + new Vector(ItemView.CellW / 2, ItemView.CellH / 2);
+            if (o.Group.Count > 1)
+            {
+                DropGroup(src, o.Group, center);
+                return;
+            }
             var item = o.View.Item;
             if (src == this)
             {

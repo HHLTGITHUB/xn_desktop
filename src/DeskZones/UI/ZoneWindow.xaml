@@ -47,7 +47,7 @@
                 </Border>
             </Grid>
             <Border x:Name="HeaderLine" DockPanel.Dock="Top" Height="1" Margin="14,0"/>
-            <ScrollViewer x:Name="Scroller" VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled"
+            <ScrollViewer x:Name="Scroller" Background="Transparent" VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled"
                           Focusable="False" PanningMode="VerticalOnly">
                 <Canvas x:Name="ItemsCanvas" Background="Transparent" ClipToBounds="False"
                         HorizontalAlignment="Left" VerticalAlignment="Top"/>

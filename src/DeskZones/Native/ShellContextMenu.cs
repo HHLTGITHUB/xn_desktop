@@ -22,13 +22,20 @@ internal static class ShellContextMenu
     private static IContextMenu3? _cm3;
 
     /// <summary>Shows the menu at the cursor. Returns false if the shell has no menu for this path.</summary>
-    public static bool Show(Window owner, string path, IReadOnlyList<Extra> extras)
+    public static bool Show(Window owner, string path, IReadOnlyList<Extra> extras) =>
+        Show(owner, new[] { path }, extras);
+
+    /// <summary>
+    /// The menu for several items at once (复制、剪切、删除、压缩、发送到…). They should share a folder,
+    /// as in Explorer. Returns false if the shell has no menu for them.
+    /// </summary>
+    public static bool Show(Window owner, IReadOnlyList<string> paths, IReadOnlyList<Extra> extras)
     {
         var hwnd = new WindowInteropHelper(owner).Handle;
         IContextMenu? menu;
         try
         {
-            menu = Create(path);
+            menu = paths.Count == 1 ? Create(paths[0]) : CreateMany(paths);
         }
         catch
         {
@@ -133,7 +140,59 @@ internal static class ShellContextMenu
         }
     }
 
+    private static IContextMenu? CreateMany(IReadOnlyList<string> paths)
+    {
+        var pidls = new IntPtr[paths.Count];
+        try
+        {
+            for (int i = 0; i < paths.Count; i++)
+            {
+                if (SHParseDisplayName(paths[i], IntPtr.Zero, out pidls[i], 0, out _) != 0 || pidls[i] == IntPtr.Zero)
+                    return null;
+            }
+            SHCreateShellItemArrayFromIDLists((uint)pidls.Length, pidls, out var array);
+            try
+            {
+                var bhid = new Guid("3981e225-f559-11d3-8e3a-00c04f6837d5"); // BHID_SFUIObject
+                var cmIid = typeof(IContextMenu).GUID;
+                array.BindToHandler(IntPtr.Zero, ref bhid, ref cmIid, out var ppv);
+                if (ppv == IntPtr.Zero) return null;
+                try
+                {
+                    return (IContextMenu)Marshal.GetObjectForIUnknown(ppv);
+                }
+                finally
+                {
+                    Marshal.Release(ppv);
+                }
+            }
+            finally
+            {
+                Marshal.ReleaseComObject(array);
+            }
+        }
+        finally
+        {
+            foreach (var p in pidls)
+                if (p != IntPtr.Zero) Marshal.FreeCoTaskMem(p);
+        }
+    }
+
     // ───────────── interop ─────────────
+
+    [ComImport, Guid("b63ea76d-1f85-456f-a19c-48159efa858b"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IShellItemArray
+    {
+        void BindToHandler(IntPtr pbc, ref Guid bhid, ref Guid riid, out IntPtr ppv);
+        // the rest of the interface is not needed
+    }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern int SHParseDisplayName(string name, IntPtr bindingContext, out IntPtr pidl, uint sfgaoIn, out uint sfgaoOut);
+
+    [DllImport("shell32.dll", PreserveSig = false)]
+    private static extern void SHCreateShellItemArrayFromIDLists(uint count, IntPtr[] pidls,
+        [MarshalAs(UnmanagedType.Interface)] out IShellItemArray array);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct CMINVOKECOMMANDINFOEX
