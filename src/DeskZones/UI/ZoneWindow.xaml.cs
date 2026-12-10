@@ -783,8 +783,18 @@ public partial class ZoneWindow : Window
             return;
         }
         var what = folder ? "文件夹和里面的所有内容" : "这个文件";
-        if (!ConfirmWindow.Ask($"删除「{v.Item.Name}」？", $"{what}会移到回收站，需要时可以从回收站还原。")) return;
-        if (!FileOps.Recycle(new[] { path }, Handle, ask: false)) return;
+        var tl = v.PointToScreen(new Point(0, 0));
+        var br = v.PointToScreen(new Point(v.ActualWidth, v.ActualHeight));
+        var icon = new Win32.RECT { Left = (int)tl.X, Top = (int)tl.Y, Right = (int)br.X, Bottom = (int)br.Y };
+        var choice = ConfirmWindow.Ask($"删除「{v.Item.Name}」？",
+            $"{what}会移到回收站，需要时可以从回收站还原。\n「直接删除」不进回收站，删了就找不回来。", icon);
+        bool done = choice switch
+        {
+            ConfirmWindow.Choice.Recycle => FileOps.Recycle(new[] { path }, Handle, ask: false),
+            ConfirmWindow.Choice.Permanent => FileOps.DeletePermanently(new[] { path }, Handle),
+            _ => false,
+        };
+        if (!done) return;
         if (IsFolder) ScheduleSync();
         else DropEntry(v);
     }

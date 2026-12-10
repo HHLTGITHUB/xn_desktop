@@ -58,6 +58,20 @@ internal static class FileOps
         return SHFileOperation(ref op) == 0 && !op.fAnyOperationsAborted;
     }
 
+    /// <summary>Deleted for good, skipping the recycle bin (the user has already confirmed).</summary>
+    public static bool DeletePermanently(IEnumerable<string> paths, IntPtr owner)
+    {
+        var op = new SHFILEOPSTRUCT
+        {
+            hwnd = owner,
+            wFunc = FO_DELETE,
+            pFrom = string.Join('\0', paths) + "\0\0",
+            pTo = "\0\0",
+            fFlags = FOF_NOCONFIRMATION,
+        };
+        return SHFileOperation(ref op) == 0 && !op.fAnyOperationsAborted;
+    }
+
     /// <summary>Explorer's default for a plain drag: move on the same drive, copy across drives.</summary>
     public static bool DefaultIsMove(string source, string destDir) =>
         string.Equals(Path.GetPathRoot(Path.GetFullPath(source)), Path.GetPathRoot(Path.GetFullPath(destDir)),
