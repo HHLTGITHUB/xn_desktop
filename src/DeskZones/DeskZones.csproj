@@ -6,7 +6,6 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
-    <UseWindowsForms>true</UseWindowsForms>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\DeskZones.ico</ApplicationIcon>
     <!-- the file is xn_desktop.exe; code keeps its DeskZones namespace -->
@@ -15,16 +14,12 @@
     <AssemblyTitle>小年桌面</AssemblyTitle>
     <Product>小年桌面</Product>
     <Version>1.0.5</Version>
-    <NoWarn>$(NoWarn);WFO0003</NoWarn>
     <!-- precompiled on publish: starts ~0.6 s sooner (the exe grows by ~17 MB) -->
     <PublishReadyToRun>true</PublishReadyToRun>
+    <!-- the UI is Chinese: leave out WPF's resources for the other 12 languages (~15 MB) -->
+    <SatelliteResourceLanguages>zh-Hans</SatelliteResourceLanguages>
   </PropertyGroup>
 
-  <ItemGroup>
-    <!-- WinForms is only used for the tray icon; keep its names out of the global scope -->
-    <Using Remove="System.Windows.Forms" />
-    <Using Remove="System.Drawing" />
-  </ItemGroup>
 
   <ItemGroup>
     <!-- the same icon for the exe, its windows and the tray (tools\make-icon.ps1 draws it) -->

@@ -118,10 +118,10 @@ public static class TrayFlash
                 var now = new HashSet<ZoneItem>();
                 if (icons.Count > 0)
                 {
-                    using var strip = Capture(icons.Select(i => i.Bounds), out var origin);
+                    var strip = Capture(icons.Select(i => i.Bounds));
                     foreach (var icon in icons)
                     {
-                        icon.Samples.Add(Sample(strip, origin, icon.Bounds));
+                        icon.Samples.Add(Sample(strip, icon.Bounds));
                         if (icon.Samples.Count > 10) icon.Samples.RemoveAt(0); // ~3 s
                         if (Blinks(icon.Samples))
                             foreach (var item in icon.Items) now.Add(item);
@@ -217,31 +217,24 @@ public static class TrayFlash
     // ───────────────────────── pixels ─────────────────────────
 
     /// <summary>One screenshot covering every watched icon (they sit in a row, so a thin strip).</summary>
-    private static System.Drawing.Bitmap Capture(IEnumerable<Win32Rect> rects, out System.Drawing.Point origin)
+    private static Native.ScreenGrab Capture(IEnumerable<Win32Rect> rects)
     {
         var all = rects.ToList();
         int l = all.Min(r => r.Left), t = all.Min(r => r.Top);
-        int w = all.Max(r => r.Right) - l, h = all.Max(r => r.Bottom) - t;
-        var bmp = new System.Drawing.Bitmap(Math.Max(1, w), Math.Max(1, h));
-        using (var g = System.Drawing.Graphics.FromImage(bmp))
-            g.CopyFromScreen(l, t, 0, 0, bmp.Size);
-        origin = new System.Drawing.Point(l, t);
-        return bmp;
+        return new Native.ScreenGrab(l, t, all.Max(r => r.Right) - l, all.Max(r => r.Bottom) - t);
     }
 
     /// <summary>A 6×6 grid of colours over the middle of the icon.</summary>
-    private static int[] Sample(System.Drawing.Bitmap strip, System.Drawing.Point origin, Win32Rect r)
+    private static int[] Sample(Native.ScreenGrab strip, Win32Rect r)
     {
-        int cx = (r.Left + r.Right) / 2 - origin.X, cy = (r.Top + r.Bottom) / 2 - origin.Y;
+        int cx = (r.Left + r.Right) / 2, cy = (r.Top + r.Bottom) / 2;
         int half = (int)(Math.Min(r.Right - r.Left, r.Bottom - r.Top) * 0.25);
         var s = new int[36];
         int k = 0;
         for (int gy = 0; gy < 6; gy++)
             for (int gx = 0; gx < 6; gx++)
             {
-                int x = Math.Clamp(cx - half + gx * 2 * half / 5, 0, strip.Width - 1);
-                int y = Math.Clamp(cy - half + gy * 2 * half / 5, 0, strip.Height - 1);
-                s[k++] = strip.GetPixel(x, y).ToArgb();
+                s[k++] = strip.At(cx - half + gx * 2 * half / 5, cy - half + gy * 2 * half / 5);
             }
         return s;
     }

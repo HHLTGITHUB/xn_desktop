@@ -2,33 +2,24 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using DeskZones.Native;
 using DeskZones.Services;
-using Drawing = System.Drawing;
-using Forms = System.Windows.Forms;
 
 namespace DeskZones.UI;
 
-/// <summary>Tray icon with a WPF menu (so it matches the rest of the app instead of a WinForms strip).</summary>
+/// <summary>Tray icon with a WPF menu (so it matches the rest of the app).</summary>
 public sealed class TrayIcon : IDisposable
 {
-    private readonly Forms.NotifyIcon _icon;
+    private readonly NotifyIcon _icon;
     private readonly Window _menuHost;
 
     public TrayIcon()
     {
-        _icon = new Forms.NotifyIcon
-        {
-            Icon = MakeIcon(),
-            Text = "小年桌面 · 双击 Ctrl 搜索",
-            Visible = true,
-        };
-        _icon.BalloonTipClicked += (_, _) => _balloonClick?.Invoke();
+        _icon = new NotifyIcon(IconBytes(), "小年桌面 · 双击 Ctrl 搜索");
+        _icon.BalloonClick += () => _balloonClick?.Invoke();
         Updates.Found += r => ShowBalloon($"小年桌面有新版本 {r.Tag}", "点这里打开下载页面", () => Launcher.OpenUrl(r.Url));
-        _icon.MouseClick += (_, e) =>
-        {
-            if (e.Button == Forms.MouseButtons.Left) AppHost.OpenSearch();
-            else if (e.Button == Forms.MouseButtons.Right) ShowMenu();
-        };
+        _icon.LeftClick += AppHost.OpenSearch;
+        _icon.RightClick += ShowMenu;
 
         // An invisible window that owns the menu, so clicking elsewhere closes it.
         _menuHost = new Window
@@ -49,7 +40,7 @@ public sealed class TrayIcon : IDisposable
     public void ShowBalloon(string title, string text, Action? onClick)
     {
         _balloonClick = onClick;
-        _icon.ShowBalloonTip(8000, title, text, Forms.ToolTipIcon.None);
+        _icon.ShowBalloon(title, text);
     }
 
     private void ShowMenu()
@@ -133,17 +124,18 @@ public sealed class TrayIcon : IDisposable
         return m;
     }
 
-    /// <summary>The app icon (Assets\DeskZones.ico), at the size the tray uses on this screen.</summary>
-    private static Drawing.Icon MakeIcon()
+    /// <summary>The app icon (Assets\DeskZones.ico) as file bytes.</summary>
+    private static byte[] IconBytes()
     {
         var res = Application.GetResourceStream(new Uri("pack://application:,,,/Assets/DeskZones.ico"));
         using var stream = res!.Stream;
-        return new Drawing.Icon(stream, Forms.SystemInformation.SmallIconSize);
+        using var copy = new System.IO.MemoryStream();
+        stream.CopyTo(copy);
+        return copy.ToArray();
     }
 
     public void Dispose()
     {
-        _icon.Visible = false;
         _icon.Dispose();
         _menuHost.Close();
     }

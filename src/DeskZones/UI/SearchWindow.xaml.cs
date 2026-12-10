@@ -106,7 +106,7 @@ public partial class SearchWindow : Window
     private void PositionOnCursorScreen()
     {
         Win32.GetCursorPos(out var cur);
-        var screen = System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point(cur.X, cur.Y)).WorkingArea;
+        var screen = (Monitors.At(cur.X, cur.Y) ?? Monitors.Primary()).Work;
         var dpi = VisualTreeHelper.GetDpi(this);
         Left = (screen.Left + (screen.Width - Width * dpi.DpiScaleX) / 2) / dpi.DpiScaleX;
         Top = (screen.Top + screen.Height * 0.22) / dpi.DpiScaleY;
