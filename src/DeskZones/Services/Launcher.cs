@@ -9,6 +9,19 @@ public static class Launcher
 {
     public const string AppsFolderPrefix = @"shell:AppsFolder\";
 
+    /// <summary>A web page in the default browser (not counted as a program launch).</summary>
+    public static void OpenUrl(string url)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+        }
+        catch
+        {
+            // no browser registered: nothing sensible to do
+        }
+    }
+
     public static void Launch(string path, bool asAdmin = false)
     {
         try

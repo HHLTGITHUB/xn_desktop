@@ -22,6 +22,8 @@ public sealed class TrayIcon : IDisposable
             Text = "小年桌面 · 双击 Ctrl 搜索",
             Visible = true,
         };
+        _icon.BalloonTipClicked += (_, _) => _balloonClick?.Invoke();
+        Updates.Found += r => ShowBalloon($"小年桌面有新版本 {r.Tag}", "点这里打开下载页面", () => Launcher.OpenUrl(r.Url));
         _icon.MouseClick += (_, e) =>
         {
             if (e.Button == Forms.MouseButtons.Left) AppHost.OpenSearch();
@@ -42,10 +44,23 @@ public sealed class TrayIcon : IDisposable
         };
     }
 
+    private Action? _balloonClick;
+
+    public void ShowBalloon(string title, string text, Action? onClick)
+    {
+        _balloonClick = onClick;
+        _icon.ShowBalloonTip(8000, title, text, Forms.ToolTipIcon.None);
+    }
+
     private void ShowMenu()
     {
         var cfg = ConfigStore.Config;
         var menu = new ContextMenu { Placement = PlacementMode.MousePoint };
+        if (Updates.Available is { } update)
+        {
+            menu.Items.Add(Item($"下载新版本 {update.Tag}…", () => Launcher.OpenUrl(update.Url)));
+            menu.Items.Add(new Separator());
+        }
         menu.Items.Add(Item("搜索程序", AppHost.OpenSearch, gesture: Hotkeys.Display(cfg.SearchHotkey) is var g && g != "未设置" ? g : null));
 
         var scenes = new MenuItem { Header = "场景" };

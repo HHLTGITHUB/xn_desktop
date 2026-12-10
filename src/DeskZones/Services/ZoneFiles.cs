@@ -37,6 +37,29 @@ public static class ZoneFiles
             : Kind.Refused;
     }
 
+    public static bool IsProgram(string path) => ProgramExtensions.Contains(Path.GetExtension(path));
+
+    /// <summary>A plain file or folder path (not 此电脑, a Store app or another shell item).</summary>
+    public static bool IsFilePath(string path)
+    {
+        try
+        {
+            return Path.IsPathFullyQualified(path) && !path.StartsWith("::", StringComparison.Ordinal);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// A shortcut-zone entry that stands for a document or folder living somewhere else: removing the
+    /// entry or moving that file doesn't touch the other. Programs and our own copies are not marked.
+    /// </summary>
+    public static bool IsReference(string path) =>
+        IsFilePath(path) && !IsStored(path) && !path.StartsWith(ConfigStore.DataDir, StringComparison.OrdinalIgnoreCase) &&
+        (Directory.Exists(path) || !IsProgram(path));
+
     public static bool IsStored(string path)
     {
         try

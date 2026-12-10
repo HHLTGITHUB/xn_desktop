@@ -35,10 +35,38 @@ public static class WallpaperGlass
                 Application.Current?.Dispatcher.BeginInvoke(Rebuild);
         };
         SystemEvents.DisplaySettingsChanged += (_, _) => Application.Current?.Dispatcher.BeginInvoke(Rebuild);
-        Rebuild();
     }
 
+    /// <summary>True once the first blur is in (or failed): zones wait for it before they fade in.</summary>
+    public static bool Ready { get; private set; }
+
+    private static int _generation;
+
+    /// <summary>
+    /// Starts blurring the wallpaper on a background thread (~0.3 s at 4K, a good part of startup);
+    /// <see cref="Changed"/> fires on the UI thread when it is in.
+    /// </summary>
     public static void Rebuild()
+    {
+        var ui = Application.Current?.Dispatcher;
+        if (ui == null) return;
+        int generation = ++_generation;
+        var t = new Thread(() =>
+        {
+            var slices = Build();
+            ui.BeginInvoke(() =>
+            {
+                if (generation != _generation) return; // a newer wallpaper is on its way
+                _slices = slices;
+                Ready = true;
+                Changed?.Invoke();
+            });
+        }) { IsBackground = true, Name = "glass" };
+        t.SetApartmentState(ApartmentState.STA); // RenderTargetBitmap wants STA
+        t.Start();
+    }
+
+    private static List<Slice> Build()
     {
         var slices = new List<Slice>();
         try
@@ -65,8 +93,7 @@ public static class WallpaperGlass
         {
             // keep whatever we could build
         }
-        _slices = slices;
-        Changed?.Invoke();
+        return slices;
     }
 
     /// <summary>

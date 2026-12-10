@@ -16,6 +16,8 @@
     <Product>小年桌面</Product>
     <Version>1.0.4</Version>
     <NoWarn>$(NoWarn);WFO0003</NoWarn>
+    <!-- precompiled on publish: starts ~0.6 s sooner (the exe grows by ~17 MB) -->
+    <PublishReadyToRun>true</PublishReadyToRun>
   </PropertyGroup>
 
   <ItemGroup>

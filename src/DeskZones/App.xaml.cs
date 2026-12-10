@@ -54,13 +54,17 @@ public partial class App : Application
         };
 
         base.OnStartup(e);
-        // A few small layered windows render fine on the CPU, and skipping the GPU device saves ~40 MB.
-        if (Environment.GetEnvironmentVariable("DESKZONES_GPU") != "1")
+        WallpaperGlass.Rebuild(); // in the background while the zones are built
+        ConfigStore.Load();
+        // The CPU draws the zones by default: memory stays ~100 MB lower. Drawing with the GPU makes busy
+        // animations (edit-mode wobble, collapsing) about 3x smoother; it is a setting, applied at startup.
+        var gpu = Environment.GetEnvironmentVariable("DESKZONES_GPU") is { Length: > 0 } env ? env == "1" : ConfigStore.Config.UseGpu;
+        if (!gpu)
             System.Windows.Media.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
         ApplyTheme();
         Theme.Changed += ApplyTheme;
 
-        ConfigStore.Load();
+        ZoneWindow.PrefetchImages(ConfigStore.Config.Zones);
         AppHost.ShowAll();
         ProgramIndex.LoadCache();
         _ = ProgramIndex.RebuildAsync();
@@ -68,7 +72,12 @@ public partial class App : Application
         _tray = new TrayIcon();
         AutoTidy.Start();
         Backup.StartDaily();
+        Updates.Start();
         ShellItems.WatchRecycleBin(() => ConfigStore.Config.Zones.Any(z => z.Items.Any(i => i.Path == ShellItems.RecycleBin)));
+        IconLoader.Changed += path =>
+        {
+            foreach (var z in AppHost.Zones) z.RefreshIcons(path); // a program shipped a new icon
+        };
         ShellItems.RecycleBinChanged += () =>
         {
             foreach (var z in AppHost.Zones) z.RefreshIcons(ShellItems.RecycleBin);

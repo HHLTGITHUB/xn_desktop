@@ -1,4 +1,5 @@
-﻿using System.Windows;
+﻿using System.IO;
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
@@ -21,15 +22,25 @@ public sealed class ItemView : Grid
     private readonly Image _icon;
     private readonly TextBlock _label;
     private readonly Border _badge;
+    private readonly Border _link;
+    private readonly bool _isEntry;
+
+    /// <summary>A shortcut-zone entry whose file or folder no longer exists (moved or deleted).</summary>
+    public bool IsMissing { get; private set; }
     private readonly ScaleTransform _scale = new(1, 1);
     private readonly RotateTransform _rotate = new(0);
     private bool _lifted;
 
     public event Action<ItemView>? RemoveRequested;
 
-    public ItemView(ZoneItem item)
+    /// <summary>
+    /// <paramref name="isEntry"/>: shown in a shortcut zone, where the file may live elsewhere (and go missing)
+    /// rather than being the zone's own folder content.
+    /// </summary>
+    public ItemView(ZoneItem item, bool isEntry = false)
     {
         Item = item;
+        _isEntry = isEntry;
         Width = CellW;
         Height = CellH;
         Background = Brushes.Transparent; // hit-testable everywhere in the cell
@@ -68,7 +79,34 @@ public sealed class ItemView : Grid
             LineHeight = 15,
             LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
         };
-        stack.Children.Add(_icon);
+        // the icon with a small link mark at its corner, like Windows' shortcut arrow
+        var iconBox = new Grid { Width = 44, Height = 44, HorizontalAlignment = HorizontalAlignment.Center };
+        iconBox.Children.Add(_icon);
+        _link = new Border
+        {
+            Width = 17,
+            Height = 17,
+            CornerRadius = new CornerRadius(5),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            Margin = new Thickness(-3, 0, 0, -3),
+            Background = Brushes.White,
+            BorderThickness = new Thickness(0.5),
+            BorderBrush = new SolidColorBrush(Color.FromArgb(0x40, 0, 0, 0)),
+            Visibility = Visibility.Collapsed,
+            IsHitTestVisible = false,
+            Child = new TextBlock
+            {
+                Text = "\uE71B", // link
+                FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
+                FontSize = 10,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+            },
+            Effect = new DropShadowEffect { BlurRadius = 3, ShadowDepth = 0.5, Direction = 270, Opacity = 0.25 },
+        };
+        iconBox.Children.Add(_link);
+        stack.Children.Add(iconBox);
         stack.Children.Add(_label);
         Children.Add(stack);
 
@@ -111,10 +149,32 @@ public sealed class ItemView : Grid
     public void Refresh()
     {
         _label.Text = Item.Name;
-        ToolTip = Item.Name;
+        IsMissing = ComputeMissing();
+        ToolTip = IsMissing ? $"{Item.Name}\n找不到这个文件，可能已被移走或删除\n{Item.Path}" : Item.Name;
+        _icon.BeginAnimation(OpacityProperty, null);
+        _icon.Opacity = IsMissing ? 0.35 : 1;
+        _label.Opacity = IsMissing ? 0.55 : 1;
+        _link.Visibility = _isEntry && ZoneFiles.IsReference(Item.Path) ? Visibility.Visible : Visibility.Collapsed;
         _iconTries = 0;
         _iconRetry?.Stop();
         LoadIcon();
+    }
+
+    private bool ComputeMissing()
+    {
+        var path = Item.Path;
+        return _isEntry && ZoneFiles.IsFilePath(path) && !File.Exists(path) && !Directory.Exists(path);
+    }
+
+    /// <summary>Looks again whether the file is there; refreshes the look when that changed. Returns IsMissing.</summary>
+    public bool CheckMissing()
+    {
+        if (ComputeMissing() != IsMissing)
+        {
+            IconLoader.Forget(Item.Path);
+            Refresh();
+        }
+        return IsMissing;
     }
 
     public bool HasIcon => _icon.Source != null;
@@ -129,8 +189,26 @@ public sealed class ItemView : Grid
     private void LoadIcon()
     {
         var path = Item.Path;
-        _icon.Source = IconLoader.Get(path);
-        if (_icon.Source != null || ++_iconTries > 5) return;
+        int request = ++_iconRequest;
+        bool waiting = true;
+        IconLoader.Request(path, image =>
+        {
+            if (request != _iconRequest) return; // a newer request (path changed, refreshed) wins
+            ShowIcon(path, image, arrivedLate: !waiting);
+        });
+        waiting = false;
+    }
+
+    private int _iconRequest;
+
+    private void ShowIcon(string path, ImageSource? image, bool arrivedLate)
+    {
+        _icon.Source = image;
+        // the file is gone: its type's icon, dimmed (Refresh sets the opacity)
+        if (_icon.Source == null && IsMissing) _icon.Source = IconLoader.ForType(path);
+        if (arrivedLate && _icon.Source != null)
+            _icon.BeginAnimation(OpacityProperty, new DoubleAnimation(0, IsMissing ? 0.35 : 1, TimeSpan.FromMilliseconds(160)));
+        if ((image != null && !IsMissing) || ++_iconTries > 5) return;
         _iconRetry ??= new System.Windows.Threading.DispatcherTimer();
         _iconRetry.Stop();
         _iconRetry.Interval = TimeSpan.FromSeconds(1.5 * _iconTries);
@@ -161,6 +239,7 @@ public sealed class ItemView : Grid
         _selected.BorderBrush = Theme.Brush(Theme.Accent, 0.55);
         _hover.Background = Theme.Brush(Theme.Hover);
         _label.Foreground = Theme.Brush(Theme.Text);
+        ((TextBlock)_link.Child).Foreground = Theme.Brush(Theme.Accent);
     }
 
     public void Press(bool down)

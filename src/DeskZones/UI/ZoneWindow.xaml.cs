@@ -136,6 +136,17 @@ public partial class ZoneWindow : Window
         if (IsFolder) SyncFolder(initial: true);
         foreach (var item in zone.Items) AddView(item);
         if (IsFolder) StartWatching();
+        else
+        {
+            // entries whose file was moved or deleted while we run turn grey (and back, if it returns)
+            var missingCheck = new DispatcherTimer { Interval = TimeSpan.FromSeconds(20) };
+            missingCheck.Tick += (_, _) =>
+            {
+                foreach (var v in _views.ToList()) v.CheckMissing();
+            };
+            missingCheck.Start();
+            Closed += (_, _) => missingCheck.Stop();
+        }
 
         _syncTimer.Tick += (_, _) =>
         {
@@ -239,26 +250,57 @@ public partial class ZoneWindow : Window
         Toast.Background = Theme.Brush(Color.FromArgb(0xEB, 0x2C, 0x2C, 0x2E));
 
         ImageLayer.Background = null;
-        if (!string.IsNullOrEmpty(Zone.BackgroundImage) && File.Exists(Zone.BackgroundImage))
+        if (!string.IsNullOrEmpty(Zone.BackgroundImage))
+        {
+            var path = Zone.BackgroundImage;
+            var decoding = DecodeImage(path);
+            if (decoding.IsCompleted) SetImage(decoding.Result);
+            else decoding.ContinueWith(t => Dispatcher.BeginInvoke(() =>
+            {
+                if (Zone.BackgroundImage == path) SetImage(t.Result);
+            }));
+        }
+        ImageLayer.Opacity = Zone.ImageOpacity;
+        UpdateEmptyHint();
+    }
+
+    private void SetImage(BitmapSource? bmp) =>
+        ImageLayer.Background = bmp == null ? null : new ImageBrush(bmp) { Stretch = Stretch.UniformToFill };
+
+    /// <summary>Zone pictures, decoded once per file on a background thread (two zones often share one).</summary>
+    private static readonly Dictionary<string, Task<BitmapSource?>> Images = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Starts decoding the pictures of these zones before their windows are built.</summary>
+    internal static void PrefetchImages(IEnumerable<ZoneConfig> zones)
+    {
+        foreach (var z in zones)
+            if (!string.IsNullOrEmpty(z.BackgroundImage)) DecodeImage(z.BackgroundImage);
+    }
+
+    private static Task<BitmapSource?> DecodeImage(string path)
+    {
+        if (Images.TryGetValue(path, out var task) && (!task.IsCompleted || task.Result != null)) return task;
+        task = Task.Run<BitmapSource?>(() =>
         {
             try
             {
+                if (!File.Exists(path)) return null;
                 var bmp = new BitmapImage();
                 bmp.BeginInit();
-                bmp.UriSource = new Uri(Zone.BackgroundImage);
+                bmp.UriSource = new Uri(path);
                 bmp.CacheOption = BitmapCacheOption.OnLoad; // do not lock the file
                 bmp.DecodePixelWidth = 1600;
                 bmp.EndInit();
                 bmp.Freeze();
-                ImageLayer.Background = new ImageBrush(bmp) { Stretch = Stretch.UniformToFill };
+                return bmp;
             }
             catch
             {
-                // unreadable picture: just no background
+                return null; // unreadable picture: just no background
             }
-        }
-        ImageLayer.Opacity = Zone.ImageOpacity;
-        UpdateEmptyHint();
+        });
+        Images[path] = task;
+        return task;
     }
 
     private void UpdateGlass()
@@ -289,12 +331,36 @@ public partial class ZoneWindow : Window
     /// </summary>
     internal bool IsRevealed => _revealed;
 
+    private static bool _glassWaitArmed, _glassWaitOver;
+
     internal static void RevealWhenReady(Action? alongside = null)
     {
         if (alongside != null) _onReveal = alongside;
         if (HoldReveal) return;
         var waiting = AppHost.Zones.Where(z => !z._closing && !z._revealed).ToList();
         if (waiting.Any(z => !z._drawn)) return;
+        if (!WallpaperGlass.Ready && !_glassWaitOver)
+        {
+            // the blurred wallpaper is still being made: show the zones with it, not before
+            if (_glassWaitArmed) return;
+            _glassWaitArmed = true;
+            void Go()
+            {
+                if (_glassWaitOver) return;
+                _glassWaitOver = true;
+                WallpaperGlass.Changed -= Go;
+                RevealWhenReady();
+            }
+            WallpaperGlass.Changed += Go;
+            var giveUp = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
+            giveUp.Tick += (_, _) =>
+            {
+                giveUp.Stop();
+                Go();
+            };
+            giveUp.Start();
+            return;
+        }
         // a moment for the last frame to reach the window while it is still cloaked
         var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(waiting.Count > 0 ? 40 : 0) };
         t.Tick += (_, _) =>
@@ -503,7 +569,7 @@ public partial class ZoneWindow : Window
 
     private ItemView AddView(ZoneItem item)
     {
-        var v = new ItemView(item);
+        var v = new ItemView(item, isEntry: !IsFolder);
         v.SetEditMode(AppHost.EditMode, showRemoveBadge: !IsFolder);
         v.MouseLeftButtonDown += Item_MouseLeftButtonDown;
         v.MouseMove += Item_MouseMove;
@@ -2141,6 +2207,9 @@ public partial class ZoneWindow : Window
         else
         {
             menu.Items.Add(Menu("添加程序或文件…", AddViaDialog));
+            var missing = _views.Where(x => x.CheckMissing()).ToList();
+            if (missing.Count > 0)
+                menu.Items.Add(Menu($"清理失效图标（{missing.Count}）", () => RemoveEntries(missing)));
             var system = new MenuItem { Header = "添加系统图标" };
             foreach (var p in ShellItems.Offered)
             {

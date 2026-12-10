@@ -47,6 +47,15 @@ public class AppConfig
     /// </summary>
     public List<string> ShortcutZoneFileTypes { get; set; } = new();
 
+    /// <summary>Look for a newer release on GitHub once a day.</summary>
+    public bool CheckForUpdates { get; set; } = true;
+    public DateTime? LastUpdateCheck { get; set; }
+    /// <summary>The release tag the user was last told about, so each version is announced once.</summary>
+    public string? NotifiedUpdate { get; set; }
+
+    /// <summary>Draw with the GPU: smoother busy animations, ~100 MB more memory. Applied at startup.</summary>
+    public bool UseGpu { get; set; }
+
     public bool SingleClickLaunch { get; set; }
     public bool ShowSearchPill { get; set; } = true;
     public double? SearchPillLeft { get; set; }

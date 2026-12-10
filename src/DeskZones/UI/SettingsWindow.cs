@@ -117,6 +117,18 @@ public sealed class SettingsWindow : SheetWindow
             cfg.SingleClickLaunch = v;
             ConfigStore.SaveSoon();
         }));
+        var gpuNote = Hint("", 2);
+        void GpuNote() => gpuNote.Text = cfg.UseGpu
+            ? "编辑布局、折叠展开等动画更流畅，内存多占约 100 MB。重启小年桌面后生效。"
+            : "默认用 CPU 绘制，内存占用最低。打开后动画更流畅，内存多占约 100 MB，重启小年桌面后生效。";
+        GpuNote();
+        p.Children.Add(Switch("用显卡绘制动画", cfg.UseGpu, v =>
+        {
+            cfg.UseGpu = v;
+            ConfigStore.SaveSoon();
+            GpuNote();
+        }));
+        p.Children.Add(gpuNote);
 
         p.Children.Add(Section("快捷方式分区"));
         p.Children.Add(Hint("默认只放程序、快捷方式和文件夹，文档请拖到文件夹分区。下面填的文件类型例外（例如 .txt .xlsx，用空格分开）：" +
@@ -182,6 +194,63 @@ public sealed class SettingsWindow : SheetWindow
             ConfigStore.SaveSoon();
         })));
         p.Children.Add(Hint("每个场景的切换快捷键在「场景」里设置。快捷键对所有程序生效，被别的软件占用时会提示。"));
+
+        p.Children.Add(Section("更新"));
+        var status = new TextBlock
+        {
+            Text = $"当前版本 {Updates.CurrentText}",
+            FontSize = 13,
+            Foreground = Theme.Brush(Theme.Text),
+            VerticalAlignment = VerticalAlignment.Center,
+            TextWrapping = TextWrapping.Wrap,
+        };
+        var check = MakeButton("检查更新", false);
+        check.Padding = new Thickness(12, 4, 12, 4);
+        check.Margin = new Thickness(12, 0, 0, 0);
+        var download = MakeButton("前往下载", true);
+        download.Padding = new Thickness(12, 4, 12, 4);
+        download.Margin = new Thickness(8, 0, 0, 0);
+        download.Visibility = Visibility.Collapsed;
+        Updates.Release? found = null;
+        download.Click += (_, _) =>
+        {
+            if (found != null) Launcher.OpenUrl(found.Url);
+        };
+        void ShowFound(Updates.Release r)
+        {
+            found = r;
+            status.Text = $"当前版本 {Updates.CurrentText} · 有新版本 {r.Tag}";
+            download.Visibility = Visibility.Visible;
+        }
+        if (Updates.Available is { } known) ShowFound(known);
+        check.Click += async (_, _) =>
+        {
+            check.IsEnabled = false;
+            status.Text = "正在检查…";
+            try
+            {
+                if (await Updates.CheckNowAsync() is { } r) ShowFound(r);
+                else status.Text = $"当前版本 {Updates.CurrentText} · 已是最新";
+            }
+            catch
+            {
+                status.Text = $"当前版本 {Updates.CurrentText} · 连不上 GitHub，稍后再试";
+            }
+            check.IsEnabled = true;
+        };
+        var updateRow = new DockPanel { Margin = new Thickness(0, 6, 0, 0) };
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal };
+        buttons.Children.Add(check);
+        buttons.Children.Add(download);
+        DockPanel.SetDock(buttons, Dock.Right);
+        updateRow.Children.Add(buttons);
+        updateRow.Children.Add(status);
+        p.Children.Add(updateRow);
+        p.Children.Add(Switch("每天自动检查一次（只访问 GitHub 上的版本信息）", cfg.CheckForUpdates, v =>
+        {
+            cfg.CheckForUpdates = v;
+            ConfigStore.SaveSoon();
+        }));
         return p;
     }
 
