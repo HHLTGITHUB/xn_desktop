@@ -117,6 +117,14 @@ public sealed class SettingsWindow : SheetWindow
             cfg.SingleClickLaunch = v;
             ConfigStore.SaveSoon();
         }));
+        p.Children.Add(Switch("程序托盘图标闪烁时，在它所在分区的标题旁闪红点", cfg.TrayFlashDot, v =>
+        {
+            cfg.TrayFlashDot = v;
+            ConfigStore.SaveSoon();
+            if (v) TrayFlash.Start();
+            else TrayFlash.Stop();
+        }));
+        p.Children.Add(Hint("比如微信、QQ 来新消息时。只认得出显示在任务栏上的托盘图标，收进 ^ 里的看不到。", 2));
         var gpuNote = Hint("", 2);
         void GpuNote() => gpuNote.Text = cfg.UseGpu
             ? "编辑布局、折叠展开等动画更流畅，内存多占约 100 MB。重启小年桌面后生效。"

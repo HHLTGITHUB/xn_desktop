@@ -32,6 +32,35 @@ public partial class ZoneWindow : Window
     public ZoneConfig Zone { get; }
     public bool IsFolder => Zone.FolderPath != null;
 
+    private DispatcherTimer? _flashBlink;
+
+    /// <summary>
+    /// The red dot after the title blinks while a program in this zone blinks its tray icon. It is
+    /// switched twice a second rather than animated: each change redraws the whole zone on the CPU.
+    /// </summary>
+    private void UpdateFlashDot()
+    {
+        var keys = TrayFlash.Flashing;
+        var names = keys.Count == 0 ? new List<string>() : Zone.Items
+            .Where(i => keys.Contains(TrayFlash.Key(i.Name), StringComparer.OrdinalIgnoreCase))
+            .Select(i => i.Name).Distinct().ToList();
+        if (names.Count == 0)
+        {
+            _flashBlink?.Stop();
+            FlashDot.Visibility = Visibility.Collapsed;
+            return;
+        }
+        FlashDot.ToolTip = string.Join("、", names) + " 有新消息";
+        FlashDot.Visibility = Visibility.Visible;
+        FlashDot.Opacity = 1;
+        if (_flashBlink == null)
+        {
+            _flashBlink = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+            _flashBlink.Tick += (_, _) => FlashDot.Opacity = FlashDot.Opacity > 0.5 ? 0.2 : 1;
+        }
+        _flashBlink.Start();
+    }
+
     /// <summary>In edit mode: every zone from the tray, or just this one from its own menu.</summary>
     private bool Editing => AppHost.IsEditing(this);
 
@@ -124,12 +153,15 @@ public partial class ZoneWindow : Window
         LocationChanged += (_, _) => UpdateGlass();
         Theme.Changed += OnThemeChanged;
         AppHost.EditModeChanged += OnEditModeChanged;
+        TrayFlash.Changed += UpdateFlashDot;
         WallpaperGlass.Changed += UpdateGlass;
         Closed += (_, _) =>
         {
             _closing = true; // a fade that ends later must not close it again
             Theme.Changed -= OnThemeChanged;
             AppHost.EditModeChanged -= OnEditModeChanged;
+            TrayFlash.Changed -= UpdateFlashDot;
+            _flashBlink?.Stop();
             if (AppHost.EditOnly == this) AppHost.SetEditMode(false);
             WallpaperGlass.Changed -= UpdateGlass;
             _watcher?.Dispose();

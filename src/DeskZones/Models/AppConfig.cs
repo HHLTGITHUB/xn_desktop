@@ -53,6 +53,9 @@ public class AppConfig
     /// <summary>The release tag the user was last told about, so each version is announced once.</summary>
     public string? NotifiedUpdate { get; set; }
 
+    /// <summary>A blinking dot after a zone's title while a program in it blinks its tray icon.</summary>
+    public bool TrayFlashDot { get; set; } = true;
+
     /// <summary>Draw with the GPU: smoother busy animations, ~100 MB more memory. Applied at startup.</summary>
     public bool UseGpu { get; set; }
 

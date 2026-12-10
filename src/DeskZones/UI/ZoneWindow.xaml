@@ -27,6 +27,9 @@
                                VerticalAlignment="Center" Margin="0,1,6,0" Opacity="0.7" Visibility="Collapsed"/>
                     <TextBlock x:Name="TitleText" VerticalAlignment="Center"
                                FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                    <!-- blinks while a program in this zone blinks its tray icon (a new message) -->
+                    <Ellipse x:Name="FlashDot" Width="8" Height="8" Fill="#FF3B30" Margin="6,0,0,6"
+                             VerticalAlignment="Top" Visibility="Collapsed"/>
                 </StackPanel>
                 <TextBox x:Name="TitleEditor" Style="{StaticResource Field}" Visibility="Collapsed"
                          HorizontalAlignment="Center" VerticalAlignment="Center" MinWidth="120" MaxWidth="220"

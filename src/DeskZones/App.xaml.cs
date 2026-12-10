@@ -73,6 +73,7 @@ public partial class App : Application
         AutoTidy.Start();
         Backup.StartDaily();
         Updates.Start();
+        if (ConfigStore.Config.TrayFlashDot) TrayFlash.Start();
         ShellItems.WatchRecycleBin(() => ConfigStore.Config.Zones.Any(z => z.Items.Any(i => i.Path == ShellItems.RecycleBin)));
         IconLoader.Changed += path =>
         {
