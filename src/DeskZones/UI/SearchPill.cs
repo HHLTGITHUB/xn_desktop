@@ -84,7 +84,7 @@ public sealed class SearchPill : Window
         MouseLeftButtonDown += (_, e) =>
         {
             _downAt = e.GetPosition(this);
-            if (!AppHost.EditMode) return;
+            if (!AppHost.EditingAll) return;
             _moving = true;
             _moveStart = _downAt;
             CaptureMouse();
@@ -122,7 +122,7 @@ public sealed class SearchPill : Window
             }));
             menu.IsOpen = true;
         };
-        AppHost.EditModeChanged += () => Cursor = AppHost.EditMode ? Cursors.SizeAll : Cursors.Hand;
+        AppHost.EditModeChanged += () => Cursor = AppHost.EditingAll ? Cursors.SizeAll : Cursors.Hand;
         Hotkeys.Applied += UpdateKeys;
         UpdateKeys();
     }

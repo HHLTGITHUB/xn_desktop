@@ -32,6 +32,9 @@ public partial class ZoneWindow : Window
     public ZoneConfig Zone { get; }
     public bool IsFolder => Zone.FolderPath != null;
 
+    /// <summary>In edit mode: every zone from the tray, or just this one from its own menu.</summary>
+    private bool Editing => AppHost.IsEditing(this);
+
     private readonly List<ItemView> _views = new();
 
     // edit-mode item drag (rearrange / move between zones)
@@ -127,6 +130,7 @@ public partial class ZoneWindow : Window
             _closing = true; // a fade that ends later must not close it again
             Theme.Changed -= OnThemeChanged;
             AppHost.EditModeChanged -= OnEditModeChanged;
+            if (AppHost.EditOnly == this) AppHost.SetEditMode(false);
             WallpaperGlass.Changed -= UpdateGlass;
             _watcher?.Dispose();
             _syncTimer.Stop();
@@ -167,7 +171,7 @@ public partial class ZoneWindow : Window
         Header.MouseEnter += (_, _) =>
         {
             _headerHover = true;
-            FadeTo(CollapseGlyph, AppHost.EditMode ? 0 : 0.55, 150);
+            FadeTo(CollapseGlyph, Editing ? 0 : 0.55, 150);
             UpdateLockButton();
         };
         Header.MouseLeave += (_, _) =>
@@ -439,7 +443,7 @@ public partial class ZoneWindow : Window
 
     private void OnEditModeChanged()
     {
-        bool on = AppHost.EditMode;
+        bool on = Editing;
         EditOutline.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
         DoneButton.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
         UpdateLockButton();
@@ -762,7 +766,7 @@ public partial class ZoneWindow : Window
     private void ApplyEditMode(ItemView v)
     {
         bool real = IsFolder || ZoneFiles.IsStored(v.Item.Path);
-        v.SetEditMode(AppHost.EditMode, true, real ? "删除（移到回收站，删除前会确认）" : null);
+        v.SetEditMode(Editing, true, real ? "删除（移到回收站，删除前会确认）" : null);
     }
 
     private void RemoveItem(ItemView v)
@@ -1148,7 +1152,7 @@ public partial class ZoneWindow : Window
             _pressWasSelected = true;
         }
 
-        if (AppHost.EditMode)
+        if (Editing)
         {
             if (ctrl) return;
             _dragView = v;
@@ -1171,7 +1175,7 @@ public partial class ZoneWindow : Window
 
     private void Item_MouseMove(object sender, MouseEventArgs e)
     {
-        if (!AppHost.EditMode)
+        if (!Editing)
         {
             if (_pressView == null || e.LeftButton != MouseButtonState.Pressed) return;
             var d = e.GetPosition(this) - _pressPoint;
@@ -1364,7 +1368,7 @@ public partial class ZoneWindow : Window
     {
         var v = (ItemView)sender;
         e.Handled = true;
-        if (!AppHost.EditMode)
+        if (!Editing)
         {
             v.Press(false);
             var wasPress = _pressView == v;
@@ -1710,7 +1714,7 @@ public partial class ZoneWindow : Window
         {
             _moving = false;
             Header.ReleaseMouseCapture();
-            if (AppHost.EditMode) BeginRename();
+            if (Editing) BeginRename();
             else ToggleCollapse();
             return;
         }
@@ -1859,7 +1863,7 @@ public partial class ZoneWindow : Window
         LockGlyph.Text = Zone.Locked ? "\uE72E" : "\uE785"; // lock / unlock
         LockGlyph.Foreground = Theme.Brush(Theme.Text);
         LockButton.ToolTip = Zone.Locked ? "已锁定，点一下解锁" : "锁定位置和大小";
-        bool editing = AppHost.EditMode;
+        bool editing = Editing;
         LockButton.Visibility = editing ? Visibility.Collapsed : Visibility.Visible; // "完成" sits there in edit mode
         FadeTo(LockButton, Zone.Locked ? 0.55 : _headerHover ? 0.7 : 0, 150);
         var corners = !Zone.Locked && !Zone.Collapsed ? Visibility.Visible : Visibility.Collapsed;
@@ -2219,7 +2223,7 @@ public partial class ZoneWindow : Window
     private void ShowZoneMenu()
     {
         var menu = new ContextMenu();
-        menu.Items.Add(Menu(AppHost.EditMode ? "完成编辑" : "编辑布局", () => AppHost.SetEditMode(!AppHost.EditMode)));
+        menu.Items.Add(Menu(Editing ? "完成编辑" : "编辑布局", () => AppHost.SetEditMode(!Editing, this)));
 
         var sort = new MenuItem { Header = "一键排序" };
         sort.Items.Add(Menu("按名称", () => Sort(SortMode.Name)));

@@ -79,10 +79,21 @@ public static class AppHost
         ConfigStore.SaveNow();
     }
 
-    public static void SetEditMode(bool on)
+    /// <summary>The one zone being edited (from its own menu), or null when every zone is (from the tray).</summary>
+    public static UI.ZoneWindow? EditOnly { get; private set; }
+
+    /// <summary>All zones in edit mode, so the search bar can be moved too.</summary>
+    public static bool EditingAll => EditMode && EditOnly == null;
+
+    public static bool IsEditing(UI.ZoneWindow zone) => EditMode && (EditOnly == null || EditOnly == zone);
+
+    /// <param name="only">the zone to edit on its own; null edits every zone</param>
+    public static void SetEditMode(bool on, UI.ZoneWindow? only = null)
     {
-        if (EditMode == on) return;
+        if (!on) only = null;
+        if (EditMode == on && EditOnly == only) return;
         EditMode = on;
+        EditOnly = only;
         EditModeChanged?.Invoke();
     }
 
