@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -117,6 +117,37 @@ public sealed class SettingsWindow : SheetWindow
             cfg.SingleClickLaunch = v;
             ConfigStore.SaveSoon();
         }));
+
+        p.Children.Add(Section("快捷方式分区"));
+        p.Children.Add(Hint("默认只放程序、快捷方式和文件夹，文档请拖到文件夹分区。下面填的文件类型例外（例如 .txt .xlsx，用空格分开）：" +
+                            "拖进快捷方式分区时文件会整个移进去，桌面上不再保留；从分区移除时放回原处。", 0));
+        var types = new TextBox
+        {
+            Text = string.Join(" ", cfg.ShortcutZoneFileTypes),
+            Style = (Style)Application.Current.Resources["Field"],
+            ToolTip = "用空格分隔，例如 .txt .xlsx；留空 = 不允许文档",
+            Margin = new Thickness(0, 8, 0, 0),
+        };
+        types.TextChanged += (_, _) =>
+        {
+            cfg.ShortcutZoneFileTypes = ZoneSettingsWindow.ParseExtensions(types.Text);
+            ConfigStore.SaveSoon();
+        };
+        var openStore = MakeButton("打开存放文件夹", false);
+        openStore.Padding = new Thickness(10, 4, 10, 4);
+        openStore.Margin = new Thickness(8, 8, 0, 0);
+        openStore.VerticalAlignment = VerticalAlignment.Top;
+        openStore.ToolTip = "移进快捷方式分区的文件存放在「文档\\小年桌面」";
+        openStore.Click += (_, _) =>
+        {
+            Directory.CreateDirectory(ZoneFiles.Dir);
+            Launcher.Launch(ZoneFiles.Dir);
+        };
+        var typesRow = new DockPanel();
+        DockPanel.SetDock(openStore, Dock.Right);
+        typesRow.Children.Add(openStore);
+        typesRow.Children.Add(types);
+        p.Children.Add(typesRow);
 
         p.Children.Add(Section("快捷键"));
         HotkeyBox? searchBox = null;

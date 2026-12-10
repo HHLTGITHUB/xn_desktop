@@ -67,7 +67,7 @@
             </Border.Effect>
             <StackPanel Orientation="Horizontal">
                 <TextBlock x:Name="ToastText" FontSize="12" VerticalAlignment="Center" Foreground="White"
-                           TextTrimming="CharacterEllipsis" MaxWidth="220"/>
+                           TextWrapping="Wrap" MaxWidth="250"/>
                 <Button x:Name="ToastUndo" Style="{StaticResource PillButton}" Content="撤销" Margin="10,0,0,0"
                         Padding="10,2" Background="#33FFFFFF"/>
             </StackPanel>

@@ -200,7 +200,7 @@ public sealed class ZoneSettingsWindow : SheetWindow
         Body.Children.Add(now);
     }
 
-    private static List<string> ParseExtensions(string text) =>
+    internal static List<string> ParseExtensions(string text) =>
         text.Split(new[] { ' ', ',', '，', ';', '；' }, StringSplitOptions.RemoveEmptyEntries)
             .Select(t => t.Trim().ToLowerInvariant().TrimStart('*'))
             .Where(t => t.Length > 0 && t != ".")

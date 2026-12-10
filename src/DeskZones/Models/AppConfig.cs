@@ -41,6 +41,12 @@ public class AppConfig
     /// <summary>Launch counts keyed by lower-case launch path; drives search ranking and "sort by use".</summary>
     public Dictionary<string, int> LaunchCounts { get; set; } = new();
 
+    /// <summary>
+    /// Extensions (".txt") that may be dropped into shortcut zones. Such a file moves into the zone
+    /// (Documents\小年桌面) instead of staying on the desktop. Other documents are refused there.
+    /// </summary>
+    public List<string> ShortcutZoneFileTypes { get; set; } = new();
+
     public bool SingleClickLaunch { get; set; }
     public bool ShowSearchPill { get; set; } = true;
     public double? SearchPillLeft { get; set; }
@@ -137,6 +143,10 @@ public class ZoneItem
     public string Path { get; set; } = "";
     public int Col { get; set; }
     public int Row { get; set; }
+
+    /// <summary>A document moved into a shortcut zone: its original path, where removing it puts it back.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? MovedFrom { get; set; }
 }
 
 public class ManualProgram

@@ -203,7 +203,11 @@ public partial class ZoneWindow : Window
             ShowZoneMenu();
         };
 
-        DragEnter += OnDragOver;
+        DragEnter += (s, e) =>
+        {
+            _refuseHintShown = false;
+            OnDragOver(s, e);
+        };
         DragOver += OnDragOver;
         DragLeave += (_, _) =>
         {
@@ -525,11 +529,11 @@ public partial class ZoneWindow : Window
     }
 
     /// <summary>Adds a program/file to this shortcut zone; <paramref name="canvasPoint"/> picks the cell if free.</summary>
-    public void AddItem(string name, string path, Point? canvasPoint = null)
+    public void AddItem(string name, string path, Point? canvasPoint = null, string? movedFrom = null)
     {
         if (IsFolder) return;
         if (Zone.Items.Any(i => string.Equals(i.Path, path, StringComparison.OrdinalIgnoreCase))) return;
-        var item = new ZoneItem { Name = name, Path = path, Col = -1, Row = -1 };
+        var item = new ZoneItem { Name = name, Path = path, Col = -1, Row = -1, MovedFrom = movedFrom };
         PlaceAt(item, canvasPoint);
         Zone.Items.Add(item);
         ShowNewView(item);
@@ -537,6 +541,57 @@ public partial class ZoneWindow : Window
         Layout(true);
         ConfigStore.SaveSoon();
     }
+
+    /// <summary>
+    /// Shortcut zones: takes dropped or picked paths by <see cref="ZoneFiles"/>' rules. Programs, shortcuts
+    /// and folders become entries; documents of an allowed type move in; other documents are refused,
+    /// with a toast that says why. Returns how many were taken.
+    /// </summary>
+    private int AcceptFiles(IReadOnlyList<string> files, Point? at)
+    {
+        Point? next = at;
+        var refused = new List<string>();
+        int taken = 0;
+        foreach (var f in files)
+        {
+            try
+            {
+                switch (ZoneFiles.Classify(f))
+                {
+                    case ZoneFiles.Kind.Entry:
+                        var (name, path) = ShortcutStore.Import(f);
+                        AddItem(name, path, next);
+                        break;
+                    case ZoneFiles.Kind.MoveIn:
+                        var stored = ZoneFiles.MoveIn(f);
+                        AddItem(Path.GetFileName(stored), stored, next, movedFrom: f);
+                        break;
+                    default:
+                        refused.Add(f);
+                        continue;
+                }
+                next = null; // the rest of a multi-file drop go to the next free cells
+                taken++;
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"无法添加 {f}\n{ex.Message}", "小年桌面");
+            }
+        }
+        if (refused.Count > 0) ShowToast(RefusalText(refused), null);
+        return taken;
+    }
+
+    /// <summary>"快捷方式分区只放程序，.txt 文件请拖到文件夹分区（或在设置里允许这类文件）"</summary>
+    private static string RefusalText(IEnumerable<string> refused)
+    {
+        var exts = refused.Select(f => Path.GetExtension(f).ToLowerInvariant())
+            .Where(e => e.Length > 0).Distinct().Take(3).ToList();
+        var what = exts.Count > 0 ? string.Join("、", exts) + " 文件" : "文档";
+        return $"快捷方式分区只放程序，{what}请拖到文件夹分区（或在设置里允许这类文件）";
+    }
+
+    private bool _refuseHintShown;
 
     private void ShowNewView(ZoneItem item)
     {
@@ -563,8 +618,8 @@ public partial class ZoneWindow : Window
         }
         if (!IsFolder && source.IsFolder)
         {
-            // pin a file from a folder zone into a shortcut zone; the file itself stays put
-            AddItem(item.Name, item.Path, at);
+            // from a folder zone: programs and folders are pinned (the file stays put), allowed documents move in
+            if (AcceptFiles(new[] { item.Path }, at) > 0) source.ScheduleSync();
             return false;
         }
         if (IsFolder && source.IsFolder)
@@ -576,8 +631,26 @@ public partial class ZoneWindow : Window
             source.SyncFolder(false);
             return false; // the source's watcher/sync removes it
         }
+        if (ZoneFiles.IsStored(item.Path) && File.Exists(item.Path))
+        {
+            // a document that lives in the shortcut zone: the file itself moves into this folder
+            if (at is Point p) _pendingPlacement[Path.Combine(Zone.FolderPath!, Path.GetFileName(item.Path))] = p;
+            FileOps.Transfer(new[] { item.Path }, Zone.FolderPath!, move: true, Handle);
+            if (!File.Exists(item.Path)) source.Forget(item);
+            SyncFolder(false);
+            return false;
+        }
         ShowToast("快捷方式不能放进文件夹分区", null);
         return false;
+    }
+
+    /// <summary>Drops the entry for an item whose file was moved somewhere else.</summary>
+    internal void Forget(ZoneItem item)
+    {
+        var v = _views.FirstOrDefault(x => x.Item == item);
+        if (v != null) DetachItem(v);
+        else Zone.Items.Remove(item);
+        ConfigStore.SaveSoon();
     }
 
     private void PlaceAt(ZoneItem item, Point? canvasPoint)
@@ -617,14 +690,87 @@ public partial class ZoneWindow : Window
         v.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(200)));
     }
 
-    /// <summary>Shortcut zones: take the entry out (the user's file is untouched).</summary>
+    /// <summary>Shortcut zones: take the entry out, with an undo (see <see cref="RemoveEntries"/>).</summary>
     private void RemoveItem(ItemView v)
     {
         if (IsFolder) return;
+        RemoveEntries(new List<ItemView> { v });
+    }
+
+    /// <summary>Shortcut zones: the entry's file is already gone (deleted through the shell menu).</summary>
+    private void DropEntry(ItemView v)
+    {
         Zone.Items.Remove(v.Item);
         ShortcutStore.Release(v.Item.Path);
         ConfigStore.SaveSoon();
         FadeOutView(v);
+    }
+
+    /// <summary>
+    /// Shortcut zones: the entries leave the zone, with an undo. Programs are untouched; a document
+    /// that was moved in goes back to where it came from (the desktop, usually).
+    /// </summary>
+    private void RemoveEntries(List<ItemView> group)
+    {
+        var removed = group.Select(g => (g.Item, g.Item.Col, g.Item.Row)).ToList();
+        ClearSelection();
+        foreach (var g in group)
+        {
+            Zone.Items.Remove(g.Item);
+            FadeOutView(g);
+        }
+        var returned = new List<(ZoneItem Item, string Back)>();
+        string? place = null;
+        foreach (var g in group.Where(g => ZoneFiles.IsStored(g.Item.Path)))
+        {
+            try
+            {
+                var where = ZoneFiles.ReturnPlace(g.Item);
+                var back = ZoneFiles.MoveBack(g.Item);
+                if (back == null) continue;
+                returned.Add((g.Item, back));
+                place = place == null || place == where ? where : "原处";
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"无法把 {g.Item.Name} 放回去\n{ex.Message}", "小年桌面");
+            }
+        }
+        ConfigStore.SaveSoon();
+        bool undone = false;
+        var text = returned.Count > 0 ? $"已移除 {group.Count} 项，文件已放回{place}" : $"已从分区移除 {group.Count} 项";
+        ShowToast(text, () =>
+        {
+            undone = true;
+            var back = returned.ToDictionary(r => r.Item, r => r.Back);
+            foreach (var (item, c, r) in removed)
+            {
+                if (back.TryGetValue(item, out var file))
+                {
+                    try
+                    {
+                        item.Path = ZoneFiles.MoveIn(file);
+                    }
+                    catch
+                    {
+                        continue; // moved or deleted meanwhile: it stays where it is
+                    }
+                }
+                (item.Col, item.Row) = (c, r);
+                Zone.Items.Add(item);
+                ShowNewView(item);
+            }
+            Layout(true);
+            ConfigStore.SaveSoon();
+        });
+        var release = new DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };
+        release.Tick += (_, _) =>
+        {
+            release.Stop();
+            if (!undone)
+                foreach (var (item, _, _) in removed) ShortcutStore.Release(item.Path);
+        };
+        release.Start();
     }
 
     private void FadeOutView(ItemView v)
@@ -964,16 +1110,18 @@ public partial class ZoneWindow : Window
             files.Add(IsFolder ? path : ShortcutStore.FriendlyCopy(path, g.Item.Name));
         }
         var allowed = DragDropEffects.Copy;
+        // documents moved into a shortcut zone really live here too, like a folder zone's files
+        bool ownsFiles = IsFolder || group.All(g => ZoneFiles.IsStored(g.Item.Path));
         if (files.Count > 0)
         {
             // A shortcut zone's .lnk is our private copy: others may copy it, never move it away.
-            allowed = IsFolder
+            allowed = ownsFiles
                 ? DragDropEffects.Copy | DragDropEffects.Move | DragDropEffects.Link
                 : DragDropEffects.Copy | DragDropEffects.Link;
             data.SetData(DataFormats.FileDrop, files.ToArray());
             // A folder zone's files really live here: dropped on the desktop or a folder they move out
             // (even to another drive), like dropping them in. Ctrl still copies; apps such as WeChat copy anyway.
-            if (IsFolder)
+            if (ownsFiles)
                 data.SetData("Preferred DropEffect", new MemoryStream(BitConverter.GetBytes((int)DragDropEffects.Move)));
         }
         // a floating copy follows the cursor, so the icon leaves the zone smoothly;
@@ -1012,9 +1160,11 @@ public partial class ZoneWindow : Window
         foreach (var g in group)
         {
             // moved away by the drop target (a folder zone's file): leave it hidden until the sync removes it
-            bool gone = IsFolder && !File.Exists(g.Item.Path) && !Directory.Exists(g.Item.Path);
+            bool gone = ownsFiles && !File.Exists(g.Item.Path) && !Directory.Exists(g.Item.Path);
             if (!gone)
                 g.BeginAnimation(OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(180)));
+            else if (!IsFolder)
+                Forget(g.Item); // a document dragged out of a shortcut zone: its entry goes with it
             else
                 g.Opacity = 0;
         }
@@ -1298,35 +1448,7 @@ public partial class ZoneWindow : Window
             ScheduleSync();
             return;
         }
-        var removed = group.Select(g => (g.Item, g.Item.Col, g.Item.Row)).ToList();
-        ClearSelection();
-        foreach (var g in group)
-        {
-            Zone.Items.Remove(g.Item);
-            FadeOutView(g);
-        }
-        ConfigStore.SaveSoon();
-        bool undone = false;
-        ShowToast($"已从分区移除 {group.Count} 项", () =>
-        {
-            undone = true;
-            foreach (var (item, c, r) in removed)
-            {
-                (item.Col, item.Row) = (c, r);
-                Zone.Items.Add(item);
-                ShowNewView(item);
-            }
-            Layout(true);
-            ConfigStore.SaveSoon();
-        });
-        var release = new DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };
-        release.Tick += (_, _) =>
-        {
-            release.Stop();
-            if (!undone)
-                foreach (var (item, _, _) in removed) ShortcutStore.Release(item.Path);
-        };
-        release.Start();
+        RemoveEntries(group);
     }
 
     private void ShowSelectionMenu()
@@ -1369,7 +1491,16 @@ public partial class ZoneWindow : Window
         }
         if (IsFolder && !src.IsFolder)
         {
-            ShowToast("快捷方式不能放进文件夹分区", null);
+            // documents that live in the shortcut zone move into this folder; shortcuts can't
+            var stored = group.Where(g => ZoneFiles.IsStored(g.Item.Path) && File.Exists(g.Item.Path)).ToList();
+            if (stored.Count > 0)
+            {
+                _pendingPlacement[Path.Combine(Zone.FolderPath!, Path.GetFileName(stored[0].Item.Path))] = center;
+                FileOps.Transfer(stored.Select(g => g.Item.Path), Zone.FolderPath!, move: true, Handle);
+                foreach (var g in stored.Where(g => !File.Exists(g.Item.Path))) src.Forget(g.Item);
+                SyncFolder(false);
+            }
+            if (stored.Count < group.Count) ShowToast("快捷方式不能放进文件夹分区", null);
             return;
         }
         if (IsFolder)
@@ -1384,13 +1515,8 @@ public partial class ZoneWindow : Window
         }
         if (src.IsFolder)
         {
-            // pin files from a folder zone; the files stay where they are
-            Point? next = center;
-            foreach (var g in group)
-            {
-                AddItem(g.Item.Name, g.Item.Path, next);
-                next = null;
-            }
+            // from a folder zone: programs and folders are pinned, allowed documents move in
+            if (AcceptFiles(group.Select(g => g.Item.Path).ToList(), center) > 0) src.ScheduleSync();
             return;
         }
         var items = new List<ZoneItem>();
@@ -1719,8 +1845,22 @@ public partial class ZoneWindow : Window
         }
         else
         {
-            // shortcut zone: never Move, the user's original file stays where it is
-            e.Effects = (e.AllowedEffects & DragDropEffects.Link) != 0 ? DragDropEffects.Link : DragDropEffects.Copy;
+            // shortcut zone: programs are linked (the original stays where it is), allowed documents
+            // move in, other documents are refused
+            var kinds = files.Select(ZoneFiles.Classify).ToList();
+            if (kinds.All(k => k == ZoneFiles.Kind.Refused))
+            {
+                e.Effects = DragDropEffects.None;
+                if (!_refuseHintShown)
+                {
+                    _refuseHintShown = true;
+                    ShowToast(RefusalText(files), null);
+                }
+            }
+            else if (kinds.Contains(ZoneFiles.Kind.MoveIn) && (e.AllowedEffects & DragDropEffects.Move) != 0)
+                e.Effects = DragDropEffects.Move;
+            else
+                e.Effects = (e.AllowedEffects & DragDropEffects.Link) != 0 ? DragDropEffects.Link : DragDropEffects.Copy;
         }
         if (e.Effects != DragDropEffects.None && DropHint.Opacity < 1) FadeTo(DropHint, 1, 120);
         e.Handled = true;
@@ -1802,20 +1942,11 @@ public partial class ZoneWindow : Window
             return;
         }
 
-        Point? next = at;
-        foreach (var f in files)
-        {
-            try
-            {
-                var (name, path) = ShortcutStore.Import(f);
-                AddItem(name, path, next);
-                next = null; // the rest of a multi-file drop go to the next free cells
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show($"无法添加 {f}\n{ex.Message}", "小年桌面");
-            }
-        }
+        // tell the source what happened: the moved documents are gone from it, programs were only linked
+        var kinds = files.Select(ZoneFiles.Classify).ToList();
+        AcceptFiles(files, at);
+        e.Effects = kinds.Contains(ZoneFiles.Kind.MoveIn) ? DragDropEffects.Move
+            : kinds.Contains(ZoneFiles.Kind.Entry) ? DragDropEffects.Link : DragDropEffects.None;
     }
 
     private void DropIntoFolder(string[] files, Point at, bool move)
@@ -1853,7 +1984,8 @@ public partial class ZoneWindow : Window
         else
         {
             extras.Add(new("修改显示名称…", () => RenameEntry(v)));
-            extras.Add(new("从分区移除", () => RemoveItem(v)));
+            extras.Add(new(ZoneFiles.IsStored(path) ? $"从分区移除（放回{ZoneFiles.ReturnPlace(v.Item)}）" : "从分区移除",
+                () => RemoveItem(v)));
         }
 
         // the real Explorer menu: 打开方式、发送到、WinRAR、属性…
@@ -1890,8 +2022,9 @@ public partial class ZoneWindow : Window
         }
         bool exists = path.StartsWith(Launcher.AppsFolderPrefix, StringComparison.OrdinalIgnoreCase) ||
                       File.Exists(path) || Directory.Exists(path);
-        if (!exists && _views.Contains(v) && path.StartsWith(ConfigStore.DataDir, StringComparison.OrdinalIgnoreCase))
-            RemoveItem(v); // "删除" on our private shortcut copy = remove from the zone
+        if (!exists && _views.Contains(v) &&
+            (path.StartsWith(ConfigStore.DataDir, StringComparison.OrdinalIgnoreCase) || ZoneFiles.IsStored(path)))
+            DropEntry(v); // "删除" on our private shortcut copy or a moved-in document = remove from the zone
     }
 
     /// <summary>Reloads the icon of every entry for this path (回收站 full / empty).</summary>
@@ -2021,11 +2154,7 @@ public partial class ZoneWindow : Window
             Filter = "程序和快捷方式|*.exe;*.lnk;*.url;*.appref-ms|所有文件|*.*",
         };
         if (dlg.ShowDialog() != true) return;
-        foreach (var f in dlg.FileNames)
-        {
-            var (name, path) = ShortcutStore.Import(f);
-            AddItem(name, path);
-        }
+        AcceptFiles(dlg.FileNames, null);
     }
 
     internal static MenuItem Menu(string header, Action action)
