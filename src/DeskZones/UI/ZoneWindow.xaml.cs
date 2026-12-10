@@ -948,7 +948,12 @@ public partial class ZoneWindow : Window
             var item = new ZoneItem { Name = DisplayName(path), Path = path, Col = -1, Row = -1 };
             PlaceAt(item, _pendingPlacement.Remove(path, out var pt) ? pt : null);
             Zone.Items.Add(item);
-            if (!initial) ShowNewView(item);
+            if (!initial)
+            {
+                ShowNewView(item);
+                // entries elsewhere that point at this file had nothing to show while it was missing
+                foreach (var z in AppHost.Zones.Where(z => z != this)) z.RefreshBlankIcons(path);
+            }
             changed = true;
         }
 
@@ -2025,6 +2030,13 @@ public partial class ZoneWindow : Window
         if (!exists && _views.Contains(v) &&
             (path.StartsWith(ConfigStore.DataDir, StringComparison.OrdinalIgnoreCase) || ZoneFiles.IsStored(path)))
             DropEntry(v); // "删除" on our private shortcut copy or a moved-in document = remove from the zone
+    }
+
+    /// <summary>Entries for this path that are still without an icon try again (the file just appeared).</summary>
+    public void RefreshBlankIcons(string path)
+    {
+        foreach (var x in _views.Where(x => !x.HasIcon && string.Equals(x.Item.Path, path, StringComparison.OrdinalIgnoreCase)))
+            x.Refresh();
     }
 
     /// <summary>Reloads the icon of every entry for this path (回收站 full / empty).</summary>

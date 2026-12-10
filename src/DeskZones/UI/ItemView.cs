@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
@@ -112,7 +112,37 @@ public sealed class ItemView : Grid
     {
         _label.Text = Item.Name;
         ToolTip = Item.Name;
-        _icon.Source = IconLoader.Get(Item.Path);
+        _iconTries = 0;
+        _iconRetry?.Stop();
+        LoadIcon();
+    }
+
+    public bool HasIcon => _icon.Source != null;
+
+    private int _iconTries;
+    private System.Windows.Threading.DispatcherTimer? _iconRetry;
+
+    /// <summary>
+    /// No icon yet (a file still being copied in, a drive waking up, a target that appears later):
+    /// try again a few times, a little later each time.
+    /// </summary>
+    private void LoadIcon()
+    {
+        var path = Item.Path;
+        _icon.Source = IconLoader.Get(path);
+        if (_icon.Source != null || ++_iconTries > 5) return;
+        _iconRetry ??= new System.Windows.Threading.DispatcherTimer();
+        _iconRetry.Stop();
+        _iconRetry.Interval = TimeSpan.FromSeconds(1.5 * _iconTries);
+        _iconRetry.Tick -= RetryIcon;
+        _iconRetry.Tick += RetryIcon;
+        _iconRetry.Start();
+    }
+
+    private void RetryIcon(object? sender, EventArgs e)
+    {
+        _iconRetry!.Stop();
+        LoadIcon();
     }
 
     public bool IsSelected { get; private set; }

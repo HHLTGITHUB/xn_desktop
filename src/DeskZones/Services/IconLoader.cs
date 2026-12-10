@@ -1,4 +1,4 @@
-using System.Windows.Media;
+﻿using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using DeskZones.Native;
 
@@ -7,19 +7,37 @@ namespace DeskZones.Services;
 /// <summary>High-resolution shell icons (or thumbnails for pictures), cached per path.</summary>
 public static class IconLoader
 {
-    private static readonly Dictionary<string, ImageSource?> Cache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly Dictionary<string, ImageSource> Cache = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>
+    /// Failures are remembered only briefly: the file may not exist yet (an entry whose file is being
+    /// copied in, a drive that is still waking up), and a cached failure would leave its icon blank for good.
+    /// </summary>
+    private static readonly Dictionary<string, DateTime> Failed = new(StringComparer.OrdinalIgnoreCase);
     private static Guid _factoryIid = new("bcc18b79-ba16-442f-80c4-8a59c30c463b");
 
     public static ImageSource? Get(string path, int size = 96)
     {
         if (string.IsNullOrEmpty(path)) return null;
         if (Cache.TryGetValue(path, out var hit)) return hit;
+        if (Failed.TryGetValue(path, out var when) && DateTime.UtcNow - when < TimeSpan.FromSeconds(1)) return null;
         var image = Load(path, size);
-        Cache[path] = image;
+        if (image != null)
+        {
+            Cache[path] = image;
+            Failed.Remove(path);
+        }
+        else
+        {
+            Failed[path] = DateTime.UtcNow;
+        }
         return image;
     }
 
-    public static void Forget(string path) => Cache.Remove(path);
+    public static void Forget(string path)
+    {
+        Cache.Remove(path);
+        Failed.Remove(path);
+    }
 
     private static ImageSource? Load(string path, int size)
     {
