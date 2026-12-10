@@ -67,21 +67,22 @@ internal sealed class ConfirmWindow : SheetWindow
 
         if (anchor is { } a)
         {
-            // invisible until it sits beside the icon, so it never flashes in the middle of the screen
-            Opacity = 0;
+            // Cloaked (DWM keeps it off screen entirely) until it has been drawn and moved beside the
+            // icon, so it never shows up anywhere else first, not even as an empty frame.
             WindowStartupLocation = WindowStartupLocation.Manual;
             SourceInitialized += (_, _) =>
             {
+                LayeredFade.Cloak(Handle, true);
                 // onto the icon's monitor first, so the sheet takes that monitor's scale
                 var work = Monitors.For(a).Work;
                 Win32.SetWindowPos(Handle, IntPtr.Zero, work.Left, work.Top, 0, 0,
                     Win32.SWP_NOSIZE | Win32.SWP_NOZORDER | Win32.SWP_NOACTIVATE);
             };
-            Loaded += (_, _) => Dispatcher.BeginInvoke(() =>
+            ContentRendered += (_, _) =>
             {
                 PlaceBeside(a);
-                Opacity = 1;
-            }, System.Windows.Threading.DispatcherPriority.Loaded);
+                LayeredFade.Cloak(Handle, false);
+            };
         }
         Loaded += (_, _) => Activate();
     }
