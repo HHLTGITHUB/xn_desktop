@@ -124,7 +124,7 @@ public sealed class SettingsWindow : SheetWindow
             if (v) TrayFlash.Start();
             else TrayFlash.Stop();
         }));
-        p.Children.Add(Hint("比如微信、QQ 来新消息时。只认得出显示在任务栏上的托盘图标，收进 ^ 里的看不到。", 2));
+        p.Children.Add(Hint("比如微信、QQ 来新消息时。只认得出显示在任务栏上的托盘图标，收进 ^ 里的看不到（把它拖到任务栏上就行）。", 2));
         var gpuNote = Hint("", 2);
         void GpuNote() => gpuNote.Text = cfg.UseGpu
             ? "编辑布局、折叠展开等动画更流畅，内存多占约 100 MB。重启小年桌面后生效。"
