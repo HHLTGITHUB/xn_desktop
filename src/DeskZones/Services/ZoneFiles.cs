@@ -112,8 +112,7 @@ public static class ZoneFiles
             i != item && string.Equals(i.Path, item.Path, StringComparison.OrdinalIgnoreCase))));
 
     /// <summary>"name.txt", or "name (2).txt" and so on when that is taken.</summary>
-    /// <summary>A path in <paramref name="dir"/> named <paramref name="fileName"/>, or "name (2).ext" when taken.</summary>
-    public static string FreeName(string dir, string fileName)
+    private static string FreeName(string dir, string fileName)
     {
         var dest = Path.Combine(dir, fileName);
         var stem = Path.GetFileNameWithoutExtension(fileName);

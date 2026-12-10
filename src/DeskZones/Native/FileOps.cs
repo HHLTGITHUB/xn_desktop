@@ -10,7 +10,7 @@ namespace DeskZones.Native;
 internal static class FileOps
 {
     private const uint FO_MOVE = 1, FO_COPY = 2, FO_DELETE = 3;
-    private const ushort FOF_ALLOWUNDO = 0x40, FOF_NOCONFIRMMKDIR = 0x200;
+    private const ushort FOF_ALLOWUNDO = 0x40, FOF_NOCONFIRMMKDIR = 0x200, FOF_NOCONFIRMATION = 0x10;
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct SHFILEOPSTRUCT
@@ -43,22 +43,9 @@ internal static class FileOps
         return SHFileOperation(ref op) == 0 && !op.fAnyOperationsAborted;
     }
 
-    /// <summary>Moves one file or folder to exactly <paramref name="dest"/> (any drive; renamed on the way).</summary>
-    public static bool MoveTo(string source, string dest, IntPtr owner)
-    {
-        var op = new SHFILEOPSTRUCT
-        {
-            hwnd = owner,
-            wFunc = FO_MOVE,
-            pFrom = source + "\0\0",
-            pTo = dest + "\0\0",
-            fFlags = (ushort)(FOF_ALLOWUNDO | FOF_NOCONFIRMMKDIR),
-        };
-        return SHFileOperation(ref op) == 0 && !op.fAnyOperationsAborted;
-    }
-
     /// <summary>Into the recycle bin, as Explorer's Delete key does.</summary>
-    public static bool Recycle(IEnumerable<string> paths, IntPtr owner)
+    /// <param name="ask">false when we already asked: no second "move to the recycle bin?" from Windows</param>
+    public static bool Recycle(IEnumerable<string> paths, IntPtr owner, bool ask = true)
     {
         var op = new SHFILEOPSTRUCT
         {
@@ -66,7 +53,7 @@ internal static class FileOps
             wFunc = FO_DELETE,
             pFrom = string.Join('\0', paths) + "\0\0",
             pTo = "\0\0",
-            fFlags = FOF_ALLOWUNDO,
+            fFlags = (ushort)(FOF_ALLOWUNDO | (ask ? 0 : FOF_NOCONFIRMATION)),
         };
         return SHFileOperation(ref op) == 0 && !op.fAnyOperationsAborted;
     }

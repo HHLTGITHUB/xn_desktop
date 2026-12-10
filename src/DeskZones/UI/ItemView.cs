@@ -275,7 +275,7 @@ public sealed class ItemView : Grid
     }
 
     /// <param name="fileTip">
-    /// Set when "−" moves a real file or folder (red badge, this tooltip); null for an entry that only
+    /// Set when "−" deletes a real file or folder (red badge, this tooltip); null for an entry that only
     /// leaves the zone (grey badge).
     /// </param>
     public void SetEditMode(bool on, bool showRemoveBadge = true, string? fileTip = null)

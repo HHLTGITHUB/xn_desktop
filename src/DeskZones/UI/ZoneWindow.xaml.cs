@@ -756,57 +756,37 @@ public partial class ZoneWindow : Window
 
     /// <summary>Shortcut zones: take the entry out, with an undo (see <see cref="RemoveEntries"/>).</summary>
     /// <summary>
-    /// The "−" badge: grey for an entry that only leaves the zone, red when it moves a real file or
-    /// folder (a folder zone's items go to the desktop; a document stored in a shortcut zone goes back).
+    /// The "−" badge: grey for an entry that only leaves the zone, red for a real file or folder,
+    /// which it deletes (to the recycle bin, after asking).
     /// </summary>
     private void ApplyEditMode(ItemView v)
     {
-        if (IsFolder)
-        {
-            // a zone showing the desktop folder itself has nowhere to put things back
-            bool show = !AutoTidy.SamePath(Zone.FolderPath!, AutoTidy.DesktopDir);
-            v.SetEditMode(AppHost.EditMode, show, "放回桌面（文件不会被删除，可以撤销）");
-        }
-        else if (ZoneFiles.IsStored(v.Item.Path))
-            v.SetEditMode(AppHost.EditMode, true, $"放回{ZoneFiles.ReturnPlace(v.Item)}（可以撤销）");
-        else
-            v.SetEditMode(AppHost.EditMode, true);
+        bool real = IsFolder || ZoneFiles.IsStored(v.Item.Path);
+        v.SetEditMode(AppHost.EditMode, true, real ? "删除（移到回收站，删除前会确认）" : null);
     }
 
     private void RemoveItem(ItemView v)
     {
-        if (IsFolder) ReturnToDesktop(new List<ItemView> { v });
+        if (IsFolder || ZoneFiles.IsStored(v.Item.Path)) DeleteWithConfirm(v);
         else RemoveEntries(new List<ItemView> { v });
     }
 
-    /// <summary>Folder zones: the files and folders move to the desktop, with an undo.</summary>
-    private void ReturnToDesktop(List<ItemView> group)
+    /// <summary>Red badge: the file or folder goes to the recycle bin once the user says so.</summary>
+    private void DeleteWithConfirm(ItemView v)
     {
-        var folder = Zone.FolderPath!;
-        var desktop = AutoTidy.DesktopDir;
-        var moved = new List<(string From, string To)>();
-        ClearSelection();
-        foreach (var g in group)
+        var path = v.Item.Path;
+        bool folder = Directory.Exists(path);
+        if (!folder && !File.Exists(path))
         {
-            var from = g.Item.Path;
-            if (!File.Exists(from) && !Directory.Exists(from)) continue;
-            var to = ZoneFiles.FreeName(desktop, Path.GetFileName(from));
-            g.Visibility = Visibility.Hidden; // gone at once; the folder sync drops it for good
-            if (FileOps.MoveTo(from, to, Handle)) moved.Add((from, to));
-            else g.Visibility = Visibility.Visible;
-        }
-        ScheduleSync();
-        if (moved.Count == 0) return;
-        ShowToast($"已放回桌面 {moved.Count} 项", () =>
-        {
-            foreach (var (from, to) in moved)
-            {
-                if (!File.Exists(to) && !Directory.Exists(to)) continue;
-                var back = ZoneFiles.FreeName(folder, Path.GetFileName(from));
-                FileOps.MoveTo(to, back, Handle);
-            }
+            if (!IsFolder) DropEntry(v); // already gone: just tidy the zone
             ScheduleSync();
-        });
+            return;
+        }
+        var what = folder ? "文件夹和里面的所有内容" : "这个文件";
+        if (!ConfirmWindow.Ask($"删除「{v.Item.Name}」？", $"{what}会移到回收站，需要时可以从回收站还原。")) return;
+        if (!FileOps.Recycle(new[] { path }, Handle, ask: false)) return;
+        if (IsFolder) ScheduleSync();
+        else DropEntry(v);
     }
 
     /// <summary>Shortcut zones: the entry's file is already gone (deleted through the shell menu).</summary>
