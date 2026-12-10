@@ -121,5 +121,21 @@ internal sealed class DragGhost
             Win32.SWP_NOSIZE | Win32.SWP_NOZORDER | Win32.SWP_NOACTIVATE);
     }
 
+    /// <summary>
+    /// The button was let go: gone at once. The drop target (the desktop) may take most of a second to
+    /// answer and our thread waits for it meanwhile, so this has to be a plain window call, not an animation.
+    /// </summary>
+    public void Release()
+    {
+        if (_released || _hwnd == IntPtr.Zero) return;
+        _released = true;
+        Win32.SetWindowPos(_hwnd, IntPtr.Zero, 0, 0, 0, 0,
+            Win32.SWP_NOSIZE | Win32.SWP_NOMOVE | Win32.SWP_NOZORDER | Win32.SWP_NOACTIVATE | SWP_HIDEWINDOW);
+    }
+
+    private const uint SWP_HIDEWINDOW = 0x0080;
+
+    private bool _released;
+
     public void Close() => _win.Close();
 }

@@ -46,7 +46,6 @@ public partial class ZoneWindow : Window
     private Point _pressInView; // where on the icon it was grabbed
 
     // An icon of ours being dragged (OLE, so it can also go to other apps). Drops on our own zones move it.
-    private const string ItemFormat = "DeskZones.ZoneItem";
     private static (ZoneWindow Zone, ItemView View, List<ItemView> Group)? _outgoing;
 
     // selection (rubber band, Ctrl+click): what drag-out, Delete and the right-click menu act on
@@ -1103,8 +1102,6 @@ public partial class ZoneWindow : Window
         group.Remove(v);
         group.Insert(0, v);
 
-        var data = new DataObject();
-        data.SetData(ItemFormat, string.Join("|", group.Select(g => g.Item.Id))); // our own zones: move the icons
         var files = new List<string>();
         foreach (var g in group)
         {
@@ -1114,21 +1111,15 @@ public partial class ZoneWindow : Window
             // our private copies are named by GUID; hand out a copy with the real name instead
             files.Add(IsFolder ? path : ShortcutStore.FriendlyCopy(path, g.Item.Name));
         }
-        var allowed = DragDropEffects.Copy;
         // documents moved into a shortcut zone really live here too, like a folder zone's files
         bool ownsFiles = IsFolder || group.All(g => ZoneFiles.IsStored(g.Item.Path));
-        if (files.Count > 0)
-        {
-            // A shortcut zone's .lnk is our private copy: others may copy it, never move it away.
-            allowed = ownsFiles
-                ? DragDropEffects.Copy | DragDropEffects.Move | DragDropEffects.Link
-                : DragDropEffects.Copy | DragDropEffects.Link;
-            data.SetData(DataFormats.FileDrop, files.ToArray());
-            // A folder zone's files really live here: dropped on the desktop or a folder they move out
-            // (even to another drive), like dropping them in. Ctrl still copies; apps such as WeChat copy anyway.
-            if (ownsFiles)
-                data.SetData("Preferred DropEffect", new MemoryStream(BitConverter.GetBytes((int)DragDropEffects.Move)));
-        }
+        // A shortcut zone's .lnk is our private copy: others may copy it, never move it away.
+        // A folder zone's files really live here: dropped on the desktop or a folder they move out
+        // (even to another drive), like dropping them in. Ctrl still copies; apps such as WeChat copy anyway.
+        int allowed = files.Count == 0 ? ShellDrag.Copy
+            : ownsFiles ? ShellDrag.Copy | ShellDrag.Move | ShellDrag.Link
+            : ShellDrag.Copy | ShellDrag.Link;
+
         // a floating copy follows the cursor, so the icon leaves the zone smoothly;
         // the icons themselves stay faintly in their cells until the drop decides where they go
         var ghost = DragGhost.Start(v, _pressInView, group.Count);
@@ -1138,18 +1129,18 @@ public partial class ZoneWindow : Window
             g.Opacity = 0.3;
         }
         _outgoing = (this, v, group);
-        GiveFeedbackEventHandler arrow = (_, e) =>
-        {
-            ghost.Follow();
-            if (!_overOwnZone) return;
-            e.UseDefaultCursors = false; // a move inside our zones, not a "+ copy"
-            Mouse.SetCursor(Cursors.Arrow);
-            e.Handled = true;
-        };
-        v.GiveFeedback += arrow;
+        int effect = ShellDrag.None;
         try
         {
-            DragDrop.DoDragDrop(v, data, allowed);
+            effect = ShellDrag.Run(files, allowed, preferMove: ownsFiles && files.Count > 0,
+                feedback: () =>
+                {
+                    ghost.Follow();
+                    if (!_overOwnZone) return true;
+                    Mouse.SetCursor(Cursors.Arrow); // a move inside our zones, not a "+ copy"
+                    return false;
+                },
+                released: ghost.Release); // let go: the image leaves at once, whatever the target still does
         }
         catch
         {
@@ -1157,27 +1148,66 @@ public partial class ZoneWindow : Window
         }
         finally
         {
-            v.GiveFeedback -= arrow;
             _outgoing = null;
             _overOwnZone = false;
             ghost.Close();
         }
+
+        // Explorer moves in the background now: a file it is moving may still be here for a moment
+        bool moving = ownsFiles && (effect & ShellDrag.Move) != 0;
+        var pending = new List<ItemView>();
         foreach (var g in group)
         {
-            // moved away by the drop target (a folder zone's file): leave it hidden until the sync removes it
             bool gone = ownsFiles && !File.Exists(g.Item.Path) && !Directory.Exists(g.Item.Path);
-            if (!gone)
-                g.BeginAnimation(OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(180)));
-            else if (!IsFolder)
-                Forget(g.Item); // a document dragged out of a shortcut zone: its entry goes with it
-            else
+            if (gone)
+                Departed(g);
+            else if (moving)
+            {
                 g.Opacity = 0;
+                pending.Add(g);
+            }
+            else
+                g.BeginAnimation(OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(180)));
         }
+        if (pending.Count > 0) AwaitMoveOut(pending);
         Panel.SetZIndex(v, 0);
         _dragView = null;
         _dragging = false;
         if (_views.Contains(v)) Layout(true);
         if (IsFolder) ScheduleSync();
+    }
+
+    /// <summary>The file of a dragged icon has left: the folder zone's sync drops it; a shortcut zone forgets the entry.</summary>
+    private void Departed(ItemView g)
+    {
+        if (IsFolder)
+        {
+            g.Opacity = 0; // hidden until the sync removes it
+            ScheduleSync();
+        }
+        else
+            Forget(g.Item); // a document dragged out of a shortcut zone: its entry goes with it
+    }
+
+    /// <summary>Waits (up to 15 s) for a background move to take the files; if it never does, the icons come back.</summary>
+    private void AwaitMoveOut(List<ItemView> pending)
+    {
+        var started = DateTime.UtcNow;
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
+        timer.Tick += (_, _) =>
+        {
+            foreach (var g in pending.ToList())
+            {
+                if (File.Exists(g.Item.Path) || Directory.Exists(g.Item.Path)) continue;
+                pending.Remove(g);
+                Departed(g);
+            }
+            if (pending.Count > 0 && DateTime.UtcNow - started < TimeSpan.FromSeconds(15)) return;
+            timer.Stop();
+            foreach (var g in pending.Where(_views.Contains))
+                g.BeginAnimation(OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(180)));
+        };
+        timer.Start();
     }
 
     private static bool _overOwnZone;
@@ -1812,7 +1842,7 @@ public partial class ZoneWindow : Window
 
     private void OnDragOver(object sender, DragEventArgs e)
     {
-        if (_outgoing is { } o && e.Data.GetDataPresent(ItemFormat))
+        if (_outgoing is { } o)
         {
             _overOwnZone = true;
             var a = e.AllowedEffects;
@@ -1900,8 +1930,9 @@ public partial class ZoneWindow : Window
     {
         FadeTo(DropHint, 0, 150);
         e.Handled = true;
-        if (_outgoing is { } o && e.Data.GetDataPresent(ItemFormat))
+        if (_outgoing is { } o)
         {
+            e.Effects = DragDropEffects.None; // handled here; the source must not move anything itself
             // our own icon: move it, never import a second copy
             var src = o.Zone;
             var off = src._pressInView;
