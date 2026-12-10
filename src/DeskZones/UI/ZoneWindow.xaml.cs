@@ -443,8 +443,7 @@ public partial class ZoneWindow : Window
         EditOutline.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
         DoneButton.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
         UpdateLockButton();
-        // in a folder zone "−" would mean deleting a real file, so there is no badge there
-        foreach (var v in _views) v.SetEditMode(on, showRemoveBadge: !IsFolder);
+        foreach (var v in _views) ApplyEditMode(v);
         if (!on) EndRename(true);
     }
 
@@ -570,7 +569,7 @@ public partial class ZoneWindow : Window
     private ItemView AddView(ZoneItem item)
     {
         var v = new ItemView(item, isEntry: !IsFolder);
-        v.SetEditMode(AppHost.EditMode, showRemoveBadge: !IsFolder);
+        ApplyEditMode(v);
         v.MouseLeftButtonDown += Item_MouseLeftButtonDown;
         v.MouseMove += Item_MouseMove;
         v.MouseLeftButtonUp += Item_MouseLeftButtonUp;
@@ -756,10 +755,58 @@ public partial class ZoneWindow : Window
     }
 
     /// <summary>Shortcut zones: take the entry out, with an undo (see <see cref="RemoveEntries"/>).</summary>
+    /// <summary>
+    /// The "−" badge: grey for an entry that only leaves the zone, red when it moves a real file or
+    /// folder (a folder zone's items go to the desktop; a document stored in a shortcut zone goes back).
+    /// </summary>
+    private void ApplyEditMode(ItemView v)
+    {
+        if (IsFolder)
+        {
+            // a zone showing the desktop folder itself has nowhere to put things back
+            bool show = !AutoTidy.SamePath(Zone.FolderPath!, AutoTidy.DesktopDir);
+            v.SetEditMode(AppHost.EditMode, show, "放回桌面（文件不会被删除，可以撤销）");
+        }
+        else if (ZoneFiles.IsStored(v.Item.Path))
+            v.SetEditMode(AppHost.EditMode, true, $"放回{ZoneFiles.ReturnPlace(v.Item)}（可以撤销）");
+        else
+            v.SetEditMode(AppHost.EditMode, true);
+    }
+
     private void RemoveItem(ItemView v)
     {
-        if (IsFolder) return;
-        RemoveEntries(new List<ItemView> { v });
+        if (IsFolder) ReturnToDesktop(new List<ItemView> { v });
+        else RemoveEntries(new List<ItemView> { v });
+    }
+
+    /// <summary>Folder zones: the files and folders move to the desktop, with an undo.</summary>
+    private void ReturnToDesktop(List<ItemView> group)
+    {
+        var folder = Zone.FolderPath!;
+        var desktop = AutoTidy.DesktopDir;
+        var moved = new List<(string From, string To)>();
+        ClearSelection();
+        foreach (var g in group)
+        {
+            var from = g.Item.Path;
+            if (!File.Exists(from) && !Directory.Exists(from)) continue;
+            var to = ZoneFiles.FreeName(desktop, Path.GetFileName(from));
+            g.Visibility = Visibility.Hidden; // gone at once; the folder sync drops it for good
+            if (FileOps.MoveTo(from, to, Handle)) moved.Add((from, to));
+            else g.Visibility = Visibility.Visible;
+        }
+        ScheduleSync();
+        if (moved.Count == 0) return;
+        ShowToast($"已放回桌面 {moved.Count} 项", () =>
+        {
+            foreach (var (from, to) in moved)
+            {
+                if (!File.Exists(to) && !Directory.Exists(to)) continue;
+                var back = ZoneFiles.FreeName(folder, Path.GetFileName(from));
+                FileOps.MoveTo(to, back, Handle);
+            }
+            ScheduleSync();
+        });
     }
 
     /// <summary>Shortcut zones: the entry's file is already gone (deleted through the shell menu).</summary>

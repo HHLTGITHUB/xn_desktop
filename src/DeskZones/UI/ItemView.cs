@@ -264,9 +264,25 @@ public sealed class ItemView : Grid
         Fade(this, up ? 0.85 : 1, 160);
     }
 
-    public void SetEditMode(bool on, bool showRemoveBadge = true)
+    private static readonly Brush EntryBadge = Frozen(Color.FromRgb(0x8E, 0x8E, 0x93));
+    private static readonly Brush FileBadge = Frozen(Color.FromRgb(0xFF, 0x3B, 0x30));
+
+    private static Brush Frozen(Color c)
+    {
+        var b = new SolidColorBrush(c);
+        b.Freeze();
+        return b;
+    }
+
+    /// <param name="fileTip">
+    /// Set when "−" moves a real file or folder (red badge, this tooltip); null for an entry that only
+    /// leaves the zone (grey badge).
+    /// </param>
+    public void SetEditMode(bool on, bool showRemoveBadge = true, string? fileTip = null)
     {
         _badge.Visibility = on && showRemoveBadge ? Visibility.Visible : Visibility.Collapsed;
+        _badge.Background = fileTip != null ? FileBadge : EntryBadge;
+        _badge.ToolTip = fileTip ?? "从分区移除（程序本身不受影响）";
         if (on)
         {
             // iOS-style jiggle, each icon slightly out of phase

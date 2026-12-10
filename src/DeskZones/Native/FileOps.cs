@@ -43,6 +43,20 @@ internal static class FileOps
         return SHFileOperation(ref op) == 0 && !op.fAnyOperationsAborted;
     }
 
+    /// <summary>Moves one file or folder to exactly <paramref name="dest"/> (any drive; renamed on the way).</summary>
+    public static bool MoveTo(string source, string dest, IntPtr owner)
+    {
+        var op = new SHFILEOPSTRUCT
+        {
+            hwnd = owner,
+            wFunc = FO_MOVE,
+            pFrom = source + "\0\0",
+            pTo = dest + "\0\0",
+            fFlags = (ushort)(FOF_ALLOWUNDO | FOF_NOCONFIRMMKDIR),
+        };
+        return SHFileOperation(ref op) == 0 && !op.fAnyOperationsAborted;
+    }
+
     /// <summary>Into the recycle bin, as Explorer's Delete key does.</summary>
     public static bool Recycle(IEnumerable<string> paths, IntPtr owner)
     {
