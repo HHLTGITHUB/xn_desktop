@@ -15,17 +15,24 @@ namespace DeskZones.Services;
 /// </summary>
 public static class TrayFlash
 {
-    /// <summary>The zone items whose program's tray icon is blinking now.</summary>
-    public static IReadOnlyCollection<ZoneItem> Flashing => _flashing;
+    /// <summary>Whether this item's program has its tray icon blinking now. UI thread only.</summary>
+    public static bool IsFlashing(ZoneItem item) =>
+        _flashing.Count > 0 && ExeOf(item.Path) is { } exe && _flashing.Contains(Path.GetFileName(exe));
 
-    /// <summary>Fires on the UI thread when <see cref="Flashing"/> changes.</summary>
+    /// <summary>Fires on the UI thread when what <see cref="IsFlashing"/> says may have changed:
+    /// an icon started or stopped blinking, or items were added, removed or moved between zones.</summary>
     public static event Action? Changed;
 
-    private static HashSet<ZoneItem> _flashing = new();
+    /// <summary>exe file names whose tray icon is blinking. The state belongs to the program, not to a zone
+    /// item, so an item moved to another zone carries the dot along at once.</summary>
+    private static HashSet<string> _flashing = new(StringComparer.OrdinalIgnoreCase);
     private static Thread? _thread;
     private static volatile bool _run;
-    /// <summary>exe file name → the zone items that start it; refreshed from the UI thread.</summary>
-    private static volatile Dictionary<string, List<ZoneItem>> _watched = new();
+    /// <summary>exe file names of the programs in the zones; refreshed from the UI thread.</summary>
+    private static volatile HashSet<string> _watched = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Set when a program joins the zones, so its tray icon is looked for now and not in 20 s.</summary>
+    private static volatile bool _rescan;
+    private static bool _refreshQueued;
     private static System.Windows.Threading.DispatcherTimer? _watchTimer;
     private static readonly Dictionary<string, string?> TargetCache = new(StringComparer.OrdinalIgnoreCase);
 
@@ -34,7 +41,7 @@ public static class TrayFlash
         public IntPtr Hwnd;
         public int Id;
         public Win32Rect Bounds;
-        public required List<ZoneItem> Items;
+        public required string Exe;
         public readonly List<int[]> Samples = new(); // recent pictures, oldest first
     }
 
@@ -47,6 +54,7 @@ public static class TrayFlash
         _watchTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
         _watchTimer.Tick += (_, _) => UpdateWatched();
         _watchTimer.Start();
+        ConfigStore.Changed += QueueRefresh;
         _thread = new Thread(() => Loop(ui)) { IsBackground = true, Name = "tray-flash", Priority = ThreadPriority.BelowNormal };
         _thread.Start();
     }
@@ -57,23 +65,33 @@ public static class TrayFlash
         _thread = null;
         _watchTimer?.Stop();
         _watchTimer = null;
+        ConfigStore.Changed -= QueueRefresh;
         if (_flashing.Count == 0) return;
-        _flashing = new();
+        _flashing = new(StringComparer.OrdinalIgnoreCase);
         Changed?.Invoke();
+    }
+
+    /// <summary>Zones changed (an item added, removed, moved…): once the burst is over, let the dots follow.</summary>
+    private static void QueueRefresh()
+    {
+        if (_refreshQueued || !_run) return;
+        _refreshQueued = true;
+        Application.Current.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, () =>
+        {
+            _refreshQueued = false;
+            if (!_run) return;
+            UpdateWatched();
+            Changed?.Invoke();
+        });
     }
 
     private static void UpdateWatched()
     {
-        var map = new Dictionary<string, List<ZoneItem>>(StringComparer.OrdinalIgnoreCase);
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var item in AppHost.Zones.SelectMany(z => z.Zone.Items))
-        {
-            var exe = ExeOf(item.Path);
-            if (exe == null) continue;
-            var key = Path.GetFileName(exe);
-            if (!map.TryGetValue(key, out var list)) map[key] = list = new();
-            list.Add(item);
-        }
-        _watched = map;
+            if (ExeOf(item.Path) is { } exe) set.Add(Path.GetFileName(exe));
+        if (!set.IsSubsetOf(_watched)) _rescan = true;
+        _watched = set;
     }
 
     /// <summary>The program a zone item starts: the exe itself, or a shortcut's target.</summary>
@@ -104,18 +122,19 @@ public static class TrayFlash
     {
         var icons = new List<Icon>();
         var lastScan = DateTime.MinValue;
-        var shown = new HashSet<ZoneItem>();
+        var shown = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         while (_run)
         {
             try
             {
                 var watched = _watched;
-                if (DateTime.UtcNow - lastScan > TimeSpan.FromSeconds(20))
+                if (_rescan || DateTime.UtcNow - lastScan > TimeSpan.FromSeconds(20))
                 {
+                    _rescan = false;
                     lastScan = DateTime.UtcNow;
                     icons = Scan(watched, icons);
                 }
-                var now = new HashSet<ZoneItem>();
+                var now = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 if (icons.Count > 0)
                 {
                     var strip = Capture(icons.Select(i => i.Bounds));
@@ -123,14 +142,13 @@ public static class TrayFlash
                     {
                         icon.Samples.Add(Sample(strip, icon.Bounds));
                         if (icon.Samples.Count > 10) icon.Samples.RemoveAt(0); // ~3 s
-                        if (Blinks(icon.Samples))
-                            foreach (var item in icon.Items) now.Add(item);
+                        if (Blinks(icon.Samples)) now.Add(icon.Exe);
                     }
                 }
                 if (!now.SetEquals(shown))
                 {
                     shown = now;
-                    var copy = new HashSet<ZoneItem>(now);
+                    var copy = new HashSet<string>(now, StringComparer.OrdinalIgnoreCase);
                     ui.BeginInvoke(() =>
                     {
                         if (!_run) return;
@@ -150,17 +168,17 @@ public static class TrayFlash
     // ───────────────────────── finding the icons ─────────────────────────
 
     /// <summary>Tray icons of the watched programs that are running and shown on a taskbar.</summary>
-    private static List<Icon> Scan(Dictionary<string, List<ZoneItem>> watched, List<Icon> previous)
+    private static List<Icon> Scan(HashSet<string> watched, List<Icon> previous)
     {
         var result = new List<Icon>();
         if (watched.Count == 0) return result;
         var bars = TaskbarRects();
-        var pids = new Dictionary<int, List<ZoneItem>>();
+        var pids = new Dictionary<int, string>();
         foreach (var p in System.Diagnostics.Process.GetProcesses())
         {
             using (p)
             {
-                if (watched.TryGetValue(p.ProcessName + ".exe", out var items)) pids[p.Id] = items;
+                if (watched.TryGetValue(p.ProcessName + ".exe", out var exe)) pids[p.Id] = exe;
             }
         }
         if (pids.Count == 0) return result;
@@ -175,8 +193,8 @@ public static class TrayFlash
                 if (Shell_NotifyIconGetRect(ref nii, out var r) != 0) continue;
                 if (r.Right - r.Left < 8 || !bars.Any(b => r.Left >= b.Left && r.Right <= b.Right && r.Top >= b.Top && r.Bottom <= b.Bottom))
                     break; // behind ^ (in the hidden flyout): can't be seen
-                var icon = old != null && old.Id == id && old.Bounds.Equals(r) ? old : new Icon { Hwnd = hwnd, Id = id, Bounds = r, Items = pids[pid] };
-                icon.Items = pids[pid];
+                var icon = old != null && old.Id == id && old.Bounds.Equals(r) ? old : new Icon { Hwnd = hwnd, Id = id, Bounds = r, Exe = pids[pid] };
+                icon.Exe = pids[pid];
                 result.Add(icon);
                 break;
             }

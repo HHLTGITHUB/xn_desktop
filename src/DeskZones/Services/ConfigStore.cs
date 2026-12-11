@@ -74,9 +74,13 @@ public static class ConfigStore
         SaveNow();
     }
 
+    /// <summary>Raised (UI thread) whenever something asks for a save, i.e. the zones changed.</summary>
+    public static event Action? Changed;
+
     /// <summary>Debounced save, so dragging a zone does not hit the disk on every frame.</summary>
     public static void SaveSoon()
     {
+        Changed?.Invoke();
         if (_timer == null)
         {
             _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };

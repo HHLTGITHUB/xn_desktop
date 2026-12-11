@@ -40,9 +40,7 @@ public partial class ZoneWindow : Window
     /// </summary>
     private void UpdateFlashDot()
     {
-        var flashing = TrayFlash.Flashing;
-        var names = flashing.Count == 0 ? new List<string>() : Zone.Items
-            .Where(flashing.Contains).Select(i => i.Name).Distinct().ToList();
+        var names = Zone.Items.Where(TrayFlash.IsFlashing).Select(i => i.Name).Distinct().ToList();
         if (names.Count == 0)
         {
             _flashBlink?.Stop();
