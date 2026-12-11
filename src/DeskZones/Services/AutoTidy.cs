@@ -134,6 +134,7 @@ public static class AutoTidy
                 {
                     Restored.Add(m.From);
                     File.Move(m.To, m.From);
+                    Native.ShellNotify.Moved(m.To, m.From);
                     n++;
                 }
             }
@@ -177,6 +178,7 @@ public static class AutoTidy
         {
             var dest = UniqueDest(folder, Path.GetFileName(path));
             File.Move(path, dest);
+            Native.ShellNotify.Moved(path, dest);
             return new Move(path, dest);
         }
         catch

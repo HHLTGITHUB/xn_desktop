@@ -2241,6 +2241,7 @@ public partial class ZoneWindow : Window
         {
             if (Directory.Exists(old)) Directory.Move(old, dest);
             else File.Move(old, dest);
+            ShellNotify.Moved(old, dest);
             OnRenamed(old, dest);
         }
         catch (Exception ex)

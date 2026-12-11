@@ -79,6 +79,7 @@ public static class ZoneFiles
         Directory.CreateDirectory(Dir);
         var dest = FreeName(Dir, Path.GetFileName(path));
         File.Move(path, dest);
+        Native.ShellNotify.Moved(path, dest);
         return dest;
     }
 
@@ -95,6 +96,7 @@ public static class ZoneFiles
         var name = item.MovedFrom != null ? Path.GetFileName(item.MovedFrom) : Path.GetFileName(path);
         var dest = FreeName(dir, name);
         File.Move(path, dest);
+        Native.ShellNotify.Moved(path, dest);
         return dest;
     }
 
