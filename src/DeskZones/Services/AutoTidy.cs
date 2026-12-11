@@ -12,7 +12,8 @@ namespace DeskZones.Services;
 /// </summary>
 public static class AutoTidy
 {
-    public sealed record Move(string From, string To);
+    /// <param name="Icon">where the desktop showed the file, so 撤销 can put it back on that spot</param>
+    public sealed record Move(string From, string To, Native.DesktopIconPositions.Pos? Icon = null);
 
     public static readonly Dictionary<string, string[]> Presets = new()
     {
@@ -78,6 +79,7 @@ public static class AutoTidy
     {
         _timer!.Stop();
         var moves = new List<(ZoneConfig Zone, Move Move)>();
+        Dictionary<string, Native.DesktopIconPositions.Pos>? icons = null;
         foreach (var (path, tries) in Pending.ToList())
         {
             Pending.Remove(path);
@@ -90,7 +92,8 @@ public static class AutoTidy
                 if (tries < 30) Pending[path] = tries + 1;
                 continue;
             }
-            var move = TryMove(path, zone.FolderPath!);
+            icons ??= Native.DesktopIconPositions.All();
+            var move = TryMove(path, zone.FolderPath!, icons);
             if (move != null) moves.Add((zone, move));
         }
         if (Pending.Count > 0) _timer.Start();
@@ -111,12 +114,14 @@ public static class AutoTidy
         {
             return 0;
         }
+        Dictionary<string, Native.DesktopIconPositions.Pos>? icons = null;
         foreach (var f in files)
         {
             // one zone asked by hand: its list counts even with automatic tidying off
             var zone = MatchZone(f, only);
             if (zone == null || (only != null && zone != only) || IsLocked(f)) continue;
-            var move = TryMove(f, zone.FolderPath!);
+            icons ??= Native.DesktopIconPositions.All();
+            var move = TryMove(f, zone.FolderPath!, icons);
             if (move != null) moves.Add((zone, move));
         }
         Report(moves);
@@ -126,6 +131,7 @@ public static class AutoTidy
     public static int Undo(List<Move> batch)
     {
         int n = 0;
+        var place = new List<Move>();
         foreach (var m in Enumerable.Reverse(batch))
         {
             try
@@ -135,6 +141,7 @@ public static class AutoTidy
                     Restored.Add(m.From);
                     File.Move(m.To, m.From);
                     Native.ShellNotify.Moved(m.To, m.From);
+                    if (m.Icon != null) place.Add(m);
                     n++;
                 }
             }
@@ -144,7 +151,22 @@ public static class AutoTidy
             }
         }
         if (ReferenceEquals(batch, LastBatch)) LastBatch = null;
+        PutIconsBack(place);
         return n;
+    }
+
+    /// <summary>Puts restored files back on their old desktop spots, once the desktop shows them (~2 s at most).</summary>
+    private static void PutIconsBack(List<Move> moves)
+    {
+        if (moves.Count == 0) return;
+        int tries = 0;
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(60) };
+        timer.Tick += (_, _) =>
+        {
+            moves.RemoveAll(m => Native.DesktopIconPositions.TryPlace(m.From, m.Icon!.Value));
+            if (moves.Count == 0 || ++tries >= 35) timer.Stop();
+        };
+        timer.Start();
     }
 
     /// <param name="only">Match only this zone, switched on or not; null = every zone that is switched on.</param>
@@ -172,14 +194,14 @@ public static class AutoTidy
             !SamePath(z.FolderPath, dir));
     }
 
-    private static Move? TryMove(string path, string folder)
+    private static Move? TryMove(string path, string folder, Dictionary<string, Native.DesktopIconPositions.Pos> icons)
     {
         try
         {
             var dest = UniqueDest(folder, Path.GetFileName(path));
             File.Move(path, dest);
             Native.ShellNotify.Moved(path, dest);
-            return new Move(path, dest);
+            return new Move(path, dest, icons.TryGetValue(path, out var icon) ? icon : null);
         }
         catch
         {
