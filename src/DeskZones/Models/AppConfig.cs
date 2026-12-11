@@ -55,6 +55,8 @@ public class AppConfig
 
     /// <summary>A blinking dot after a zone's title while a program in it blinks its tray icon.</summary>
     public bool TrayFlashDot { get; set; } = true;
+    /// <summary>Daily snapshots and the ones taken before deleting, switching or restoring. Manual ones always work.</summary>
+    public bool AutoSnapshot { get; set; } = true;
 
     /// <summary>Draw with the GPU: smoother busy animations, ~100 MB more memory. Applied at startup.</summary>
     public bool UseGpu { get; set; }

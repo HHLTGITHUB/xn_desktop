@@ -57,6 +57,7 @@ public static class Backup
     /// <summary>Writes a snapshot. Unchanged since the newest one → skipped (unless <paramref name="skipIfUnchanged"/> is false).</summary>
     public static void Snapshot(string reason, bool skipIfUnchanged = true)
     {
+        if (!ConfigStore.Config.AutoSnapshot && reason != "手动") return; // automatic snapshots switched off
         try
         {
             ConfigStore.SaveNow();

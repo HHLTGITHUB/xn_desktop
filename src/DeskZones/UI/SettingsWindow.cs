@@ -123,30 +123,21 @@ public sealed class SettingsWindow : SheetWindow
             ConfigStore.SaveSoon();
             if (v) TrayFlash.Start();
             else TrayFlash.Stop();
-        }));
-        p.Children.Add(Hint("比如微信、QQ 来新消息时。只认得出显示在任务栏上的托盘图标，收进 ^ 里的看不到（把它拖到任务栏上就行）。", 2));
-        var gpuNote = Hint("", 2);
-        void GpuNote() => gpuNote.Text = cfg.UseGpu
-            ? "编辑布局、折叠展开等动画更流畅，内存多占约 100 MB。重启小年桌面后生效。"
-            : "默认用 CPU 绘制，内存占用最低。打开后动画更流畅，内存多占约 100 MB，重启小年桌面后生效。";
-        GpuNote();
+        }, "比如微信、QQ 来新消息时。只认得出显示在任务栏上的托盘图标，收进 ^ 里的看不到（把它拖到任务栏上就行）。"));
         p.Children.Add(Switch("用显卡绘制动画", cfg.UseGpu, v =>
         {
             cfg.UseGpu = v;
             ConfigStore.SaveSoon();
-            GpuNote();
-        }));
-        p.Children.Add(gpuNote);
+        }, "默认用 CPU 绘制，内存占用最低。打开后编辑布局、折叠展开等动画更流畅，内存多占约 100 MB。重启小年桌面后生效。"));
 
-        p.Children.Add(Section("快捷方式分区"));
-        p.Children.Add(Hint("默认只放程序、快捷方式和文件夹，文档请拖到文件夹分区。下面填的文件类型例外（例如 .txt .xlsx，用空格分开）：" +
-                            "拖进快捷方式分区时文件会整个移进去，桌面上不再保留；从分区移除时放回原处。", 0));
+        p.Children.Add(Section("快捷方式分区", "默认只放程序、快捷方式和文件夹，文档请拖到文件夹分区。\n\n" +
+                                          "下面填的文件类型例外（例如 .txt .xlsx，用空格分开）：拖进快捷方式分区时文件会整个移进去，桌面上不再保留；从分区移除时放回原处。"));
         var types = new TextBox
         {
             Text = string.Join(" ", cfg.ShortcutZoneFileTypes),
             Style = (Style)Application.Current.Resources["Field"],
             ToolTip = "用空格分隔，例如 .txt .xlsx；留空 = 不允许文档",
-            Margin = new Thickness(0, 8, 0, 0),
+            Margin = new Thickness(0, 4, 0, 0),
         };
         types.TextChanged += (_, _) =>
         {
@@ -155,7 +146,7 @@ public sealed class SettingsWindow : SheetWindow
         };
         var openStore = MakeButton("打开存放文件夹", false);
         openStore.Padding = new Thickness(10, 4, 10, 4);
-        openStore.Margin = new Thickness(8, 8, 0, 0);
+        openStore.Margin = new Thickness(8, 4, 0, 0);
         openStore.VerticalAlignment = VerticalAlignment.Top;
         openStore.ToolTip = "移进快捷方式分区的文件存放在「文档\\小年桌面」";
         openStore.Click += (_, _) =>
@@ -200,8 +191,7 @@ public sealed class SettingsWindow : SheetWindow
         {
             cfg.ToggleZonesHotkey = g;
             ConfigStore.SaveSoon();
-        })));
-        p.Children.Add(Hint("每个场景的切换快捷键在「场景」里设置。快捷键对所有程序生效，被别的软件占用时会提示。"));
+        }), "每个场景的切换快捷键在「场景」里设置。快捷键对所有程序生效，被别的软件占用时会提示。"));
 
         p.Children.Add(Section("更新"));
         var status = new TextBlock
@@ -268,9 +258,11 @@ public sealed class SettingsWindow : SheetWindow
     {
         var cfg = ConfigStore.Config;
         var p = new StackPanel();
-        p.Children.Add(Hint("一个场景就是一整套分区。切换时整套分区一起换掉；桌面上的文件不会被移动。", top: 4));
+        var title = Section("场景", "一个场景就是一整套分区。切换时整套分区一起换掉；桌面上的文件不会被移动。\n\n每个场景可以设一个切换快捷键，对所有程序生效，被别的软件占用时会提示。");
+        title.Margin = new Thickness(0, 2, 0, 4);
+        p.Children.Add(title);
 
-        var list = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
+        var list = new StackPanel { Margin = new Thickness(0, 4, 0, 0) };
         foreach (var scene in cfg.Scenes) list.Children.Add(SceneCard(scene, cfg.ActiveSceneId == scene.Id, cfg.Scenes.Count > 1));
         p.Children.Add(new ScrollViewer
         {
@@ -289,7 +281,6 @@ public sealed class SettingsWindow : SheetWindow
         addEmpty.Click += (_, _) => AddScene(copy: false);
         addCopy.Click += (_, _) => AddScene(copy: true);
         p.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Children = { addEmpty, addCopy } });
-        p.Children.Add(Hint("「隐藏桌面图标」= 切到这个场景时把系统桌面图标藏起来，桌面上只剩分区；切走或退出小年桌面时恢复。"));
         return p;
     }
 
@@ -369,7 +360,7 @@ public sealed class SettingsWindow : SheetWindow
         });
         var icons = new CheckBox
         {
-            Content = "隐藏桌面图标",
+            Content = Labeled("隐藏桌面图标", "切到这个场景时把系统桌面图标藏起来，桌面上只剩分区；切走或退出小年桌面时恢复。", 12),
             IsChecked = scene.HideDesktopIcons,
             Style = (Style)Application.Current.Resources["Switch"],
             VerticalAlignment = VerticalAlignment.Top,
@@ -412,7 +403,9 @@ public sealed class SettingsWindow : SheetWindow
     private UIElement BuildBackup()
     {
         var p = new StackPanel();
-        p.Children.Add(Section("导出和导入"));
+        var exportTitle = Section("导出和导入", "导出文件里有所有场景、分区、快捷键、背景图和手动添加的搜索程序，换电脑或重装系统后导入即可。\n\n文件夹分区只记录路径，不包含文件本身。");
+        exportTitle.Margin = new Thickness(0, 2, 0, 6);
+        p.Children.Add(exportTitle);
         var export = MakeButton("导出全部配置…", true);
         var import = MakeButton("从文件导入…", false);
         foreach (var b in new[] { export, import })
@@ -423,7 +416,6 @@ public sealed class SettingsWindow : SheetWindow
         export.Click += (_, _) => ExportTo();
         import.Click += (_, _) => ImportFrom();
         p.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Children = { export, import } });
-        p.Children.Add(Hint("导出文件里有所有场景、分区、快捷键、背景图和手动添加的搜索程序，换电脑或重装系统后导入即可。文件夹分区只记录路径，不包含文件本身。"));
 
         var head = new DockPanel { Margin = new Thickness(0, 14, 0, 6) };
         var now = MakeButton("立即存一份", false);
@@ -435,7 +427,20 @@ public sealed class SettingsWindow : SheetWindow
         DockPanel.SetDock(now, Dock.Right);
         head.Children.Add(folder);
         head.Children.Add(now);
-        head.Children.Add(new TextBlock { Text = "自动快照", FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = Theme.Brush(Theme.Text), VerticalAlignment = VerticalAlignment.Center });
+        var auto = new CheckBox
+        {
+            Content = Labeled("自动快照", "每天自动存一份；删除分区或场景、切换场景、恢复之前也会先存一份。没有变化时不重复保存，保留最近 30 份。\n\n关掉后只在点「立即存一份」时保存。", 13, bold: true),
+            IsChecked = ConfigStore.Config.AutoSnapshot,
+            Style = (Style)Application.Current.Resources["Switch"],
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 12, 0),
+        };
+        auto.Click += (_, _) =>
+        {
+            ConfigStore.Config.AutoSnapshot = auto.IsChecked == true;
+            ConfigStore.SaveSoon();
+        };
+        head.Children.Add(auto);
         p.Children.Add(head);
 
         var list = new StackPanel();
@@ -465,7 +470,6 @@ public sealed class SettingsWindow : SheetWindow
             Padding = new Thickness(6),
             Child = new ScrollViewer { Content = list, MaxHeight = 210, VerticalScrollBarVisibility = ScrollBarVisibility.Auto },
         });
-        p.Children.Add(Hint("每天自动存一份；删除分区或场景、恢复、导入之前也会先存一份。没有变化时不重复保存，保留最近 30 份。"));
         return p;
     }
 
@@ -543,14 +547,67 @@ public sealed class SettingsWindow : SheetWindow
 
     // ───────────────────────── building blocks ─────────────────────────
 
-    private TextBlock Section(string text) => new()
+    private static FrameworkElement Section(string text, string? help = null)
     {
-        Text = text,
-        FontSize = 13,
-        FontWeight = FontWeights.SemiBold,
-        Foreground = Theme.Brush(Theme.Text),
-        Margin = new Thickness(0, 14, 0, 4),
-    };
+        var title = Labeled(text, help, 13, bold: true);
+        title.Margin = new Thickness(0, 14, 0, 4);
+        return title;
+    }
+
+    /// <summary>A label with an optional small "?" after it that explains the setting on hover.</summary>
+    private static StackPanel Labeled(string text, string? help, double size = 13, bool bold = false)
+    {
+        var panel = new StackPanel { Orientation = Orientation.Horizontal };
+        panel.Children.Add(new TextBlock
+        {
+            Text = text,
+            FontSize = size,
+            FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal,
+            Foreground = Theme.Brush(Theme.Text),
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+        if (help != null) panel.Children.Add(Help(help));
+        return panel;
+    }
+
+    /// <summary>A small circled "?"; hovering it shows <paramref name="text"/>. Clicking it does nothing
+    /// (so a "?" inside a switch's label does not flip the switch).</summary>
+    private static FrameworkElement Help(string text)
+    {
+        var tip = new ToolTip
+        {
+            Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, MaxWidth = 300, FontSize = 12, LineHeight = 18 },
+        };
+        var mark = new Border
+        {
+            Width = 15,
+            Height = 15,
+            CornerRadius = new CornerRadius(7.5),
+            BorderThickness = new Thickness(1.1),
+            BorderBrush = Theme.Brush(Theme.SubText),
+            Background = System.Windows.Media.Brushes.Transparent,
+            Margin = new Thickness(6, 1, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Cursor = System.Windows.Input.Cursors.Help,
+            ToolTip = tip,
+            Child = new TextBlock
+            {
+                Text = "?",
+                FontSize = 10,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = Theme.Brush(Theme.SubText),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, -1, 0, 0),
+            },
+        };
+        ToolTipService.SetInitialShowDelay(mark, 120);
+        ToolTipService.SetShowDuration(mark, 60000);
+        ToolTipService.SetPlacement(mark, System.Windows.Controls.Primitives.PlacementMode.Bottom);
+        mark.MouseLeftButtonDown += (_, e) => e.Handled = true;
+        mark.MouseLeftButtonUp += (_, e) => e.Handled = true;
+        return mark;
+    }
 
     private static TextBlock Hint(string text, double top = 8) => new()
     {
@@ -561,11 +618,11 @@ public sealed class SettingsWindow : SheetWindow
         Margin = new Thickness(0, top, 0, 0),
     };
 
-    private static CheckBox Switch(string text, bool value, Action<bool> changed)
+    private static CheckBox Switch(string text, bool value, Action<bool> changed, string? help = null)
     {
         var c = new CheckBox
         {
-            Content = text,
+            Content = help == null ? text : Labeled(text, help),
             IsChecked = value,
             Style = (Style)Application.Current.Resources["Switch"],
             Margin = new Thickness(0, 7, 0, 0),
@@ -574,10 +631,12 @@ public sealed class SettingsWindow : SheetWindow
         return c;
     }
 
-    private static DockPanel Row(string label, UIElement right)
+    private static DockPanel Row(string label, UIElement right, string? help = null)
     {
         var row = new DockPanel { Margin = new Thickness(0, 8, 0, 0) };
-        var l = new TextBlock { Text = label, FontSize = 13, Foreground = Theme.Brush(Theme.Text), VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 5, 12, 0) };
+        var l = Labeled(label, help);
+        l.VerticalAlignment = VerticalAlignment.Top;
+        l.Margin = new Thickness(0, 5, 12, 0);
         DockPanel.SetDock(l, Dock.Left);
         row.Children.Add(l);
         if (right is FrameworkElement fe) fe.HorizontalAlignment = HorizontalAlignment.Right;
