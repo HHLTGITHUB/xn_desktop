@@ -132,6 +132,12 @@ public sealed class SettingsWindow : SheetWindow
 
         p.Children.Add(Section("快捷方式分区", "默认只放程序、快捷方式和文件夹，文档请拖到文件夹分区。\n\n" +
                                           "下面填的文件类型例外（例如 .txt .xlsx，用空格分开）：拖进快捷方式分区时文件会整个移进去，桌面上不再保留；从分区移除时放回原处。"));
+        p.Children.Add(Switch("卸载程序时自动移除它的图标", cfg.RemoveIconsOnUninstall, v =>
+        {
+            cfg.RemoveIconsOnUninstall = v;
+            ConfigStore.SaveSoon();
+        }, "在「设置 → 应用」里卸载程序后，约一分钟内它在分区里的图标会被移除，底部可以撤销。程序更新不会触发。\n\n" +
+           "免安装的绿色软件（直接删文件夹）不在 Windows 的已安装列表里，它们的图标只会变灰，可右键分区「清理失效图标」。"));
         var types = new TextBox
         {
             Text = string.Join(" ", cfg.ShortcutZoneFileTypes),

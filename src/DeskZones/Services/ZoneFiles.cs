@@ -146,6 +146,25 @@ public static class ZoneFiles
             : "原来的文件夹";
     }
 
+    /// <summary>
+    /// Moves a broken shortcut stored in Documents\小年桌面 to the recycle bin once nothing uses it,
+    /// so cleaning a missing shortcut doesn't toss a dead .lnk back onto the desktop while still
+    /// keeping it recoverable from the recycle bin.
+    /// </summary>
+    public static void DiscardStoredShortcut(ZoneItem item)
+    {
+        try
+        {
+            var path = item.Path;
+            if (!IsStored(path) || !IsShortcut(path) || !File.Exists(path) || UsedElsewhere(item)) return;
+            Native.FileOps.Recycle(new[] { path }, IntPtr.Zero, ask: false, silent: true);
+        }
+        catch
+        {
+            // a stale shortcut is harmless
+        }
+    }
+
     private static bool UsedElsewhere(ZoneItem item) =>
         ConfigStore.Config.Scenes.Any(s => s.Zones.Any(z => z.Items.Any(i =>
             i != item && string.Equals(i.Path, item.Path, StringComparison.OrdinalIgnoreCase))));

@@ -34,7 +34,6 @@ public static class TrayFlash
     private static volatile bool _rescan;
     private static bool _refreshQueued;
     private static System.Windows.Threading.DispatcherTimer? _watchTimer;
-    private static readonly Dictionary<string, string?> TargetCache = new(StringComparer.OrdinalIgnoreCase);
 
     private sealed class Icon
     {
@@ -99,23 +98,8 @@ public static class TrayFlash
     {
         if (path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return path;
         if (!path.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)) return null;
-        if (TargetCache.TryGetValue(path, out var cached)) return cached;
-        string? target = null;
-        try
-        {
-            var link = (IShellLinkW)new ShellLink();
-            ((IPersistFile)link).Load(path, 0);
-            var sb = new StringBuilder(520);
-            link.GetPath(sb, sb.Capacity, IntPtr.Zero, 0);
-            var t = sb.ToString();
-            if (t.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) target = t;
-        }
-        catch
-        {
-            // not a readable shortcut
-        }
-        TargetCache[path] = target;
-        return target;
+        var t = ShortcutStore.ResolveTarget(path);
+        return t != null && t.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? t : null;
     }
 
     private static void Loop(System.Windows.Threading.Dispatcher ui)
@@ -315,21 +299,4 @@ public static class TrayFlash
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string? cls, string? title);
     [DllImport("user32.dll")] private static extern int GetWindowThreadProcessId(IntPtr hwnd, out int pid);
     [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hwnd, out Win32Rect rect);
-
-    [ComImport, Guid("00021401-0000-0000-C000-000000000046")]
-    private class ShellLink { }
-
-    [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("000214F9-0000-0000-C000-000000000046")]
-    private interface IShellLinkW
-    {
-        void GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder file, int max, IntPtr findData, int flags);
-    }
-
-    [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("0000010b-0000-0000-C000-000000000046")]
-    private interface IPersistFile
-    {
-        void GetClassID(out Guid id);
-        [PreserveSig] int IsDirty();
-        void Load([MarshalAs(UnmanagedType.LPWStr)] string file, int mode);
-    }
 }

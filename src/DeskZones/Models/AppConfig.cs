@@ -47,6 +47,12 @@ public class AppConfig
     /// </summary>
     public List<string> ShortcutZoneFileTypes { get; set; } = new();
 
+    /// <summary>
+    /// When a program is uninstalled (its entry leaves Windows' installed-programs list and its files are
+    /// gone), its icons leave the shortcut zones, with an undo.
+    /// </summary>
+    public bool RemoveIconsOnUninstall { get; set; } = true;
+
     /// <summary>Look for a newer release on GitHub once a day.</summary>
     public bool CheckForUpdates { get; set; } = true;
     public DateTime? LastUpdateCheck { get; set; }

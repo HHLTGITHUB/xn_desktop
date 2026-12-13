@@ -10,7 +10,7 @@ namespace DeskZones.Native;
 internal static class FileOps
 {
     private const uint FO_MOVE = 1, FO_COPY = 2, FO_DELETE = 3;
-    private const ushort FOF_ALLOWUNDO = 0x40, FOF_NOCONFIRMMKDIR = 0x200, FOF_NOCONFIRMATION = 0x10;
+    private const ushort FOF_SILENT = 0x4, FOF_NOCONFIRMATION = 0x10, FOF_ALLOWUNDO = 0x40, FOF_NOCONFIRMMKDIR = 0x200, FOF_NOERRORUI = 0x400;
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct SHFILEOPSTRUCT
@@ -45,15 +45,17 @@ internal static class FileOps
 
     /// <summary>Into the recycle bin, as Explorer's Delete key does.</summary>
     /// <param name="ask">false when we already asked: no second "move to the recycle bin?" from Windows</param>
-    public static bool Recycle(IEnumerable<string> paths, IntPtr owner, bool ask = true)
+    /// <param name="silent">true for background cleanup: no progress dialog or error popup</param>
+    public static bool Recycle(IEnumerable<string> paths, IntPtr owner, bool ask = true, bool silent = false)
     {
+        var flags = FOF_ALLOWUNDO | (ask ? 0 : FOF_NOCONFIRMATION) | (silent ? FOF_SILENT | FOF_NOERRORUI : 0);
         var op = new SHFILEOPSTRUCT
         {
             hwnd = owner,
             wFunc = FO_DELETE,
             pFrom = string.Join('\0', paths) + "\0\0",
             pTo = "\0\0",
-            fFlags = (ushort)(FOF_ALLOWUNDO | (ask ? 0 : FOF_NOCONFIRMATION)),
+            fFlags = (ushort)flags,
         };
         return SHFileOperation(ref op) == 0 && !op.fAnyOperationsAborted;
     }

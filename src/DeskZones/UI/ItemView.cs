@@ -149,8 +149,13 @@ public sealed class ItemView : Grid
     public void Refresh()
     {
         _label.Text = Item.Name;
-        IsMissing = ComputeMissing();
-        ToolTip = IsMissing ? $"{Item.Name}\n找不到这个文件，可能已被移走或删除\n{Item.Path}" : Item.Name;
+        var missingTarget = ComputeMissing(out bool missing);
+        IsMissing = missing;
+        ToolTip = IsMissing
+            ? missingTarget != null
+                ? $"{Item.Name}\n找不到目标程序，可能已被卸载或移走\n{missingTarget}"
+                : $"{Item.Name}\n找不到这个文件，可能已被移走或删除\n{Item.Path}"
+            : Item.Name;
         _icon.BeginAnimation(OpacityProperty, null);
         _icon.Opacity = IsMissing ? 0.35 : 1;
         _label.Opacity = IsMissing ? 0.55 : 1;
@@ -160,16 +165,34 @@ public sealed class ItemView : Grid
         LoadIcon();
     }
 
-    private bool ComputeMissing()
+    /// <summary>
+    /// Checks whether a shortcut-zone entry's file is gone, or whether it is a .lnk whose target
+    /// program/folder is gone (e.g. uninstalled). Returns the missing target path in the latter case.
+    /// </summary>
+    private string? ComputeMissing(out bool missing)
     {
+        missing = false;
         var path = Item.Path;
-        return _isEntry && ZoneFiles.IsFilePath(path) && !File.Exists(path) && !Directory.Exists(path);
+        if (!_isEntry || !ZoneFiles.IsFilePath(path)) return null;
+        if (!File.Exists(path) && !Directory.Exists(path))
+        {
+            missing = true;
+            return null;
+        }
+        var target = ShortcutStore.MissingTarget(path);
+        if (target != null)
+        {
+            missing = true;
+            return target;
+        }
+        return null;
     }
 
-    /// <summary>Looks again whether the file is there; refreshes the look when that changed. Returns IsMissing.</summary>
+    /// <summary>Looks again whether the file (or shortcut target) is there; refreshes the look when that changed. Returns IsMissing.</summary>
     public bool CheckMissing()
     {
-        if (ComputeMissing() != IsMissing)
+        ComputeMissing(out bool missing);
+        if (missing != IsMissing)
         {
             IconLoader.Forget(Item.Path);
             Refresh();
@@ -208,7 +231,7 @@ public sealed class ItemView : Grid
         if (_icon.Source == null && IsMissing) _icon.Source = IconLoader.ForType(path);
         if (arrivedLate && _icon.Source != null)
             _icon.BeginAnimation(OpacityProperty, new DoubleAnimation(0, IsMissing ? 0.35 : 1, TimeSpan.FromMilliseconds(160)));
-        if ((image != null && !IsMissing) || ++_iconTries > 5) return;
+        if (image != null || ++_iconTries > 5) return;
         _iconRetry ??= new System.Windows.Threading.DispatcherTimer();
         _iconRetry.Stop();
         _iconRetry.Interval = TimeSpan.FromSeconds(1.5 * _iconTries);

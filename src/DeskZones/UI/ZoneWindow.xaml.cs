@@ -857,11 +857,44 @@ public partial class ZoneWindow : Window
 
     /// <summary>
     /// Shortcut zones: the entries leave the zone, with an undo. Programs are untouched; a document
-    /// that was moved in goes back to where it came from (the desktop, usually).
+    /// or working shortcut that was moved in goes back to where it came from (the desktop, usually).
+    /// A broken moved-in shortcut is discarded after the undo window instead of put back on the desktop.
     /// </summary>
-    private void RemoveEntries(List<ItemView> group)
+    /// <summary>
+    /// Programs just uninstalled (see <see cref="UninstallWatcher"/>): their icons leave this zone, with
+    /// an undo. Only icons that point into the program's folders (or belong to its MSI product) and whose
+    /// files are really gone; a program that left files behind keeps its icon.
+    /// </summary>
+    public void RemoveUninstalled(IReadOnlyList<UninstallWatcher.Program> programs)
     {
-        var removed = group.Select(g => (g.Item, g.Item.Col, g.Item.Row)).ToList();
+        if (IsFolder || !ConfigStore.Config.RemoveIconsOnUninstall || _dragging || _banding || _moving) return;
+        var hits = new List<ItemView>();
+        var names = new List<string>();
+        foreach (var v in _views.ToList())
+        {
+            var path = v.Item.Path;
+            if (!ZoneFiles.IsFilePath(path)) continue;
+            bool lnk = path.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase);
+            var target = lnk ? ShortcutStore.ResolveTarget(path) : path;
+            var product = lnk ? ShortcutStore.MsiProductOf(path) : null;
+            var owner = programs.FirstOrDefault(p =>
+                (product != null && string.Equals(p.ProductCode, product, StringComparison.OrdinalIgnoreCase)) ||
+                (target != null && p.Owns(target)));
+            if (owner == null || !v.CheckMissing()) continue;
+            hits.Add(v);
+            if (!names.Contains(owner.Name)) names.Add(owner.Name);
+        }
+        if (hits.Count > 0) RemoveEntries(hits, uninstalled: names);
+    }
+
+    private void RemoveEntries(List<ItemView> group, bool cleanedMissing = false, List<string>? uninstalled = null)
+    {
+        var removed = group.Select(g =>
+        {
+            bool storedShortcut = ZoneFiles.IsStored(g.Item.Path) && ZoneFiles.IsShortcut(g.Item.Path);
+            bool discardShortcut = storedShortcut && g.CheckMissing();
+            return (g.Item, g.Item.Col, g.Item.Row, DiscardShortcut: discardShortcut);
+        }).ToList();
         ClearSelection();
         foreach (var g in group)
         {
@@ -870,29 +903,33 @@ public partial class ZoneWindow : Window
         }
         var returned = new List<(ZoneItem Item, string Back)>();
         string? place = null;
-        foreach (var g in group.Where(g => ZoneFiles.IsStored(g.Item.Path)))
+        foreach (var r in removed.Where(r => ZoneFiles.IsStored(r.Item.Path) && !r.DiscardShortcut))
         {
             try
             {
-                var where = ZoneFiles.ReturnPlace(g.Item);
-                var back = ZoneFiles.MoveBack(g.Item);
+                var where = ZoneFiles.ReturnPlace(r.Item);
+                var back = ZoneFiles.MoveBack(r.Item);
                 if (back == null) continue;
-                returned.Add((g.Item, back));
+                returned.Add((r.Item, back));
                 place = place == null || place == where ? where : "原处";
             }
             catch (Exception ex)
             {
-                MessageBox.Show($"无法把 {g.Item.Name} 放回去\n{ex.Message}", "小年桌面");
+                MessageBox.Show($"无法把 {r.Item.Name} 放回去\n{ex.Message}", "小年桌面");
             }
         }
         ConfigStore.SaveSoon();
         bool undone = false;
-        var text = returned.Count > 0 ? $"已移除 {group.Count} 项，文件已放回{place}" : $"已从分区移除 {group.Count} 项";
+        var text = uninstalled != null
+            ? $"已卸载「{string.Join("」「", uninstalled.Take(2))}」{(uninstalled.Count > 2 ? " 等" : "")}，移除了 {group.Count} 个图标"
+            : cleanedMissing
+                ? $"已清理 {group.Count} 个失效图标"
+                : returned.Count > 0 ? $"已移除 {group.Count} 项，文件已放回{place}" : $"已从分区移除 {group.Count} 项";
         ShowToast(text, () =>
         {
             undone = true;
             var back = returned.ToDictionary(r => r.Item, r => r.Back);
-            foreach (var (item, c, r) in removed)
+            foreach (var (item, c, r, _) in removed)
             {
                 if (back.TryGetValue(item, out var file))
                 {
@@ -917,7 +954,13 @@ public partial class ZoneWindow : Window
         {
             release.Stop();
             if (!undone)
-                foreach (var (item, _, _) in removed) ShortcutStore.Release(item.Path);
+            {
+                foreach (var (item, _, _, discardShortcut) in removed)
+                {
+                    ShortcutStore.Release(item.Path);
+                    if (discardShortcut) ZoneFiles.DiscardStoredShortcut(item);
+                }
+            }
         };
         release.Start();
     }
@@ -2180,7 +2223,8 @@ public partial class ZoneWindow : Window
         else
         {
             extras.Add(new("修改显示名称…", () => RenameEntry(v)));
-            extras.Add(new(ZoneFiles.IsStored(path) ? $"从分区移除（放回{ZoneFiles.ReturnPlace(v.Item)}）" : "从分区移除",
+            bool returnable = ZoneFiles.IsStored(path) && !(ZoneFiles.IsShortcut(path) && v.CheckMissing());
+            extras.Add(new(returnable ? $"从分区移除（放回{ZoneFiles.ReturnPlace(v.Item)}）" : "从分区移除",
                 () => RemoveItem(v)));
         }
 
@@ -2304,7 +2348,7 @@ public partial class ZoneWindow : Window
             menu.Items.Add(Menu("添加程序或文件…", AddViaDialog));
             var missing = _views.Where(x => x.CheckMissing()).ToList();
             if (missing.Count > 0)
-                menu.Items.Add(Menu($"清理失效图标（{missing.Count}）", () => RemoveEntries(missing)));
+                menu.Items.Add(Menu($"清理失效图标（{missing.Count}）", () => RemoveEntries(missing, cleanedMissing: true)));
             var system = new MenuItem { Header = "添加系统图标" };
             foreach (var p in ShellItems.Offered)
             {

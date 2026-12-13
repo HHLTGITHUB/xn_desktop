@@ -74,6 +74,11 @@ public partial class App : Application
         Backup.StartDaily();
         Updates.Start();
         if (ConfigStore.Config.TrayFlashDot) TrayFlash.Start();
+        UninstallWatcher.Start();
+        UninstallWatcher.Uninstalled += programs =>
+        {
+            foreach (var z in AppHost.Zones.ToList()) z.RemoveUninstalled(programs);
+        };
         ShellItems.WatchRecycleBin(() => ConfigStore.Config.Zones.Any(z => z.Items.Any(i => i.Path == ShellItems.RecycleBin)));
         IconLoader.Changed += path =>
         {
