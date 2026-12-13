@@ -76,6 +76,10 @@ public static class ShortcutStore
         }
     }
 
+    /// <summary>One of our private shortcut copies (named by GUID in the app's data folder).</summary>
+    public static bool IsPrivate(string path) =>
+        path.StartsWith(Dir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+
     private static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
     public static string? ResolveTarget(string lnkPath)

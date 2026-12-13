@@ -1254,19 +1254,24 @@ public partial class ZoneWindow : Window
         group.Insert(0, v);
 
         var files = new List<string>();
+        var handed = new Dictionary<ItemView, string>();
         foreach (var g in group)
         {
             var path = g.Item.Path;
             if (path.StartsWith(Launcher.AppsFolderPrefix, StringComparison.OrdinalIgnoreCase) ||
                 !(File.Exists(path) || Directory.Exists(path))) continue;
             // our private copies are named by GUID; hand out a copy with the real name instead
-            files.Add(IsFolder ? path : ShortcutStore.FriendlyCopy(path, g.Item.Name));
+            var file = IsFolder ? path : ShortcutStore.FriendlyCopy(path, g.Item.Name);
+            files.Add(file);
+            handed[g] = file;
         }
-        // documents moved into a shortcut zone really live here too, like a folder zone's files
-        bool ownsFiles = IsFolder || group.All(g => ZoneFiles.IsStored(g.Item.Path));
-        // A shortcut zone's .lnk is our private copy: others may copy it, never move it away.
-        // A folder zone's files really live here: dropped on the desktop or a folder they move out
-        // (even to another drive), like dropping them in. Ctrl still copies; apps such as WeChat copy anyway.
+        // A folder zone's files, documents and shortcuts moved into a shortcut zone, and the zone's own
+        // shortcut copies all belong to the zone: dropped on the desktop or a folder they move out and
+        // leave the zone (even to another drive), like dropping them in. Programs and folders pinned in a
+        // shortcut zone are the user's own files elsewhere: those are only ever copied or linked.
+        // Ctrl still copies; apps such as WeChat copy anyway.
+        bool ownsFiles = IsFolder || group.All(g =>
+            ZoneFiles.IsStored(g.Item.Path) || ShortcutStore.IsPrivate(g.Item.Path));
         int allowed = files.Count == 0 ? ShellDrag.Copy
             : ownsFiles ? ShellDrag.Copy | ShellDrag.Move | ShellDrag.Link
             : ShellDrag.Copy | ShellDrag.Link;
@@ -1309,7 +1314,7 @@ public partial class ZoneWindow : Window
         var pending = new List<ItemView>();
         foreach (var g in group)
         {
-            bool gone = ownsFiles && !File.Exists(g.Item.Path) && !Directory.Exists(g.Item.Path);
+            bool gone = ownsFiles && handed.TryGetValue(g, out var f) && !File.Exists(f) && !Directory.Exists(f);
             if (gone)
                 Departed(g);
             else if (moving)
@@ -1320,7 +1325,7 @@ public partial class ZoneWindow : Window
             else
                 g.BeginAnimation(OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(180)));
         }
-        if (pending.Count > 0) AwaitMoveOut(pending);
+        if (pending.Count > 0) AwaitMoveOut(pending, handed);
         Panel.SetZIndex(v, 0);
         _dragView = null;
         _dragging = false;
@@ -1337,11 +1342,14 @@ public partial class ZoneWindow : Window
             ScheduleSync();
         }
         else
-            Forget(g.Item); // a document dragged out of a shortcut zone: its entry goes with it
+        {
+            Forget(g.Item); // a document or shortcut dragged out of a shortcut zone: its entry goes with it
+            ShortcutStore.Release(g.Item.Path);
+        }
     }
 
     /// <summary>Waits (up to 15 s) for a background move to take the files; if it never does, the icons come back.</summary>
-    private void AwaitMoveOut(List<ItemView> pending)
+    private void AwaitMoveOut(List<ItemView> pending, Dictionary<ItemView, string> handed)
     {
         var started = DateTime.UtcNow;
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
@@ -1349,7 +1357,8 @@ public partial class ZoneWindow : Window
         {
             foreach (var g in pending.ToList())
             {
-                if (File.Exists(g.Item.Path) || Directory.Exists(g.Item.Path)) continue;
+                var f = handed.GetValueOrDefault(g, g.Item.Path);
+                if (File.Exists(f) || Directory.Exists(f)) continue;
                 pending.Remove(g);
                 Departed(g);
             }
