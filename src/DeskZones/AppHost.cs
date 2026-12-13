@@ -178,6 +178,7 @@ public static class AppHost
         }
         Backup.Snapshot($"删除分区「{w.Zone.Name}」前");
         ConfigStore.Config.Zones.Remove(w.Zone);
+        ZoneFiles.PutBackAll(w.Zone.Items);
         foreach (var it in w.Zone.Items) ShortcutStore.Release(it.Path);
         ConfigStore.SaveSoon();
         w.CloseAnimated();

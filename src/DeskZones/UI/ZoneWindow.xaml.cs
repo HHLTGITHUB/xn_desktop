@@ -660,8 +660,22 @@ public partial class ZoneWindow : Window
                         AddItem(name, path, next);
                         break;
                     case ZoneFiles.Kind.MoveIn:
-                        var stored = ZoneFiles.MoveIn(f);
-                        AddItem(Path.GetFileName(stored), stored, next, movedFrom: f);
+                        string stored;
+                        try
+                        {
+                            stored = ZoneFiles.MoveIn(f);
+                        }
+                        catch when (ZoneFiles.IsShortcut(f))
+                        {
+                            // a shortcut we may not move (in use, no rights): keep a copy as before
+                            var (n, p) = ShortcutStore.Import(f);
+                            AddItem(n, p, next);
+                            break;
+                        }
+                        var shown = ZoneFiles.IsShortcut(stored)
+                            ? Path.GetFileNameWithoutExtension(f)
+                            : Path.GetFileName(stored);
+                        AddItem(shown, stored, next, movedFrom: f);
                         break;
                     default:
                         refused.Add(f);
@@ -794,13 +808,13 @@ public partial class ZoneWindow : Window
     /// </summary>
     private void ApplyEditMode(ItemView v)
     {
-        bool real = IsFolder || ZoneFiles.IsStored(v.Item.Path);
+        bool real = IsFolder || ZoneFiles.IsStoredDocument(v.Item.Path);
         v.SetEditMode(Editing, true, real ? "删除（移到回收站，删除前会确认）" : null);
     }
 
     private void RemoveItem(ItemView v)
     {
-        if (IsFolder || ZoneFiles.IsStored(v.Item.Path)) DeleteWithConfirm(v);
+        if (IsFolder || ZoneFiles.IsStoredDocument(v.Item.Path)) DeleteWithConfirm(v);
         else RemoveEntries(new List<ItemView> { v });
     }
 
@@ -1143,6 +1157,7 @@ public partial class ZoneWindow : Window
         _selection.Clear();
         var old = IsFolder ? new List<ZoneItem>() : Zone.Items.ToList();
         Zone.Items.Clear();
+        ZoneFiles.PutBackAll(old);
         foreach (var it in old) ShortcutStore.Release(it.Path);
         Zone.FolderPath = folder;
         if (folder == null) Zone.AutoTidyExtensions.Clear();

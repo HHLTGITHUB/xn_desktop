@@ -4,10 +4,11 @@ using DeskZones.Models;
 namespace DeskZones.Services;
 
 /// <summary>
-/// What a shortcut zone accepts. Programs, shortcuts, folders and system items become launch entries
-/// (the original stays where it is). Documents are refused, unless the user allowed their type in the
-/// settings: then the file itself moves into our files folder, so it leaves the desktop instead of
-/// leaving a copy behind. Taking such a file out of the zone puts it back where it came from.
+/// What a shortcut zone accepts. Programs, folders and system items become launch entries (the original
+/// stays where it is). Shortcuts (.lnk/.url) on the desktop move into our files folder, so they leave the
+/// desktop; shortcuts from anywhere else are copied. Documents are refused, unless the user allowed their
+/// type in the settings: then the file itself moves in too. Taking a moved-in file out of the zone puts
+/// it back where it came from.
 /// </summary>
 public static class ZoneFiles
 {
@@ -29,15 +30,51 @@ public static class ZoneFiles
 
     public static Kind Classify(string path)
     {
-        if (Directory.Exists(path)) return Kind.Entry;
+        if (Directory.Exists(path) || IsStored(path)) return Kind.Entry;
         var ext = Path.GetExtension(path);
-        if (ProgramExtensions.Contains(ext) || IsStored(path)) return Kind.Entry;
+        if (IsShortcut(path) && IsOnUserDesktop(path)) return Kind.MoveIn;
+        if (ProgramExtensions.Contains(ext)) return Kind.Entry;
         return ConfigStore.Config.ShortcutZoneFileTypes.Contains(ext, StringComparer.OrdinalIgnoreCase)
             ? Kind.MoveIn
             : Kind.Refused;
     }
 
     public static bool IsProgram(string path) => ProgramExtensions.Contains(Path.GetExtension(path));
+
+    public static bool IsShortcut(string path) =>
+        Path.GetExtension(path).ToLowerInvariant() is ".lnk" or ".url";
+
+    /// <summary>
+    /// A document that lives in a shortcut zone: the zone owns the real file, so its "−" deletes it.
+    /// A moved-in shortcut is still only a shortcut: its "−" puts it back on the desktop.
+    /// </summary>
+    public static bool IsStoredDocument(string path) => IsStored(path) && !IsShortcut(path);
+
+    /// <summary>The user's own desktop (the shared Public desktop needs admin rights to move from).</summary>
+    private static bool IsOnUserDesktop(string path)
+    {
+        var dir = Path.GetDirectoryName(path);
+        return !string.IsNullOrEmpty(dir) && AutoTidy.SamePath(dir, AutoTidy.DesktopDir);
+    }
+
+    /// <summary>
+    /// A shortcut zone (or its scene) is going away: files that were moved in go back where they came
+    /// from, so nothing the user had on the desktop disappears with it.
+    /// </summary>
+    public static void PutBackAll(IEnumerable<ZoneItem> items)
+    {
+        foreach (var it in items.ToList())
+        {
+            try
+            {
+                MoveBack(it);
+            }
+            catch
+            {
+                // still in Documents\小年桌面, where the user can find it
+            }
+        }
+    }
 
     /// <summary>A plain file or folder path (not 此电脑, a Store app or another shell item).</summary>
     public static bool IsFilePath(string path)
